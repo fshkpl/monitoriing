@@ -1,0 +1,145 @@
+/* Плотная компоновка без уменьшения контраста и без скрытия важных действий. */
+.main{max-width:none;padding:12px clamp(12px,1.5vw,24px) 45px}
+.topbar{margin-bottom:8px;gap:8px}
+.hero.hero-compact{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 14px;margin-bottom:8px;background:#e6ecf0}
+.hero-compact h1{font-size:18px;line-height:1.2;margin:0;letter-spacing:-.025em}
+.hero-compact p{display:none}
+.hero-compact .hero-actions{position:static;display:flex;flex-wrap:wrap;gap:5px;margin:0}
+.glass-tab{padding:7px 10px;min-height:33px}
+.demo-banner{padding:7px 11px;margin-bottom:8px}
+.page-title{margin:10px 0 9px;align-items:center}
+.page-title h2{font-size:22px;line-height:1.2}
+.page-title p{margin-top:2px;line-height:1.3}
+.title-actions{gap:5px}
+.card-pad{padding:13px}
+.card-head{margin-bottom:10px}
+.button{min-height:35px;padding:6px 10px}
+.button.small{min-height:29px;padding:4px 8px}
+.pill{padding:4px 8px}
+.filter,.search{padding:7px 9px;min-height:34px}
+.table th,.table td{padding:7px 9px;line-height:1.3}
+.table td small{line-height:1.25}
+.empty{padding:17px}
+.grid-2{gap:9px}
+.field{gap:4px;margin-bottom:9px}
+.field input,.field select,.field textarea{padding:8px 9px}
+.checkchip{padding:5px 8px}
+.detail-block{padding:9px;margin:8px 0}
+.file-item{padding:6px 8px;gap:6px}
+.mini-list{gap:4px}
+.mini-list .person-line{padding:6px 8px}
+.stat{min-height:110px;padding:12px}
+.stat .iconbox{margin-bottom:6px}
+.stats-grid,.two-col,.lower-grid{gap:9px}
+.two-col,.lower-grid{margin-top:9px}
+
+/* Поручения и очередь проверки располагаются непосредственно под короткой шапкой. */
+.view-tasks .page-title,.view-review .page-title{min-height:38px;gap:10px}
+.view-tasks .toolbar{gap:6px;margin-bottom:7px}
+.view-tasks .toolbar .search{flex:1 1 250px}
+.task-order-bar{padding:7px 9px;gap:6px 9px;margin-bottom:8px}
+.task-order-bar label{gap:2px;line-height:1.2}
+.task-order-bar .filter{min-width:135px;min-height:32px;padding:5px 8px}
+.month-section{margin-bottom:8px}
+.month-heading{padding:8px 12px;min-height:37px;font-size:15px;gap:7px}
+.month-heading-main{gap:6px}
+.month-count{min-width:24px;height:23px}
+.month-body{padding:5px 8px 8px}
+.review-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:9px}
+.review-card{padding:11px;gap:6px}
+.review-card-head{gap:7px}
+.review-card h3{font-size:16px;line-height:1.3;margin:0}
+.review-card p{font-size:13px;line-height:1.35}
+.review-meta,.review-files{font-size:12px;line-height:1.3}
+.review-actions{gap:5px;margin-top:4px}
+
+/* Календарь занимает меньше места; ведомость использует ширину страницы. */
+.att-selectors{gap:7px 10px;margin-bottom:9px;padding:9px 11px}
+.att-selectors label{gap:2px;font-size:13px}
+.att-selectors .filter{min-width:135px;min-height:34px}
+.att-main{grid-template-columns:minmax(250px,.4fr) minmax(0,1fr);gap:10px;margin:9px 0;align-items:start}
+.att-main>.card{min-width:0}
+.att-main>.card:first-child{position:sticky;top:10px}
+.att-main>.card .card-head{gap:7px;flex-wrap:wrap}
+.att-main>.card .card-head h3{font-size:16px;line-height:1.25}
+.att-weekdays,.att-days{gap:3px}
+.att-weekdays{margin:5px 0 3px;font-size:12px}
+.att-date{min-height:37px;border-radius:7px;gap:0}
+.att-date strong{font-size:13px;line-height:1.2}
+.att-date small{font-size:11px;line-height:1.1}
+.att-month-summary{gap:3px 8px;margin-top:9px;padding-top:7px;font-size:12px;line-height:1.25}
+.att-legend{gap:4px;margin:4px 0 7px}
+.att-tag{font-size:12px;padding:3px 6px}
+.att-bulk{margin:0 0 7px}
+.att-roster{max-height:none;overflow:visible;display:grid;gap:4px;padding:0}
+.att-student{display:grid;grid-template-columns:minmax(145px,.9fr) minmax(0,1.15fr);align-items:center;gap:6px;padding:5px 7px;border-left-width:4px}
+.att-student-head{gap:5px;margin:0;min-width:0}
+.att-student-head b{font-size:13px;line-height:1.2}
+.att-student-head small{font-size:11px;line-height:1.2}
+.att-number{flex:0 0 22px;width:22px;height:22px;font-size:12px}
+.att-icon{flex:0 0 25px;width:25px;height:25px;border-radius:6px;font-size:16px;line-height:1}
+.att-status-buttons{padding:0;gap:3px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.att-status,.att-clear{min-height:30px;padding:3px 5px;font-size:13px;line-height:1.15}
+.att-clear{font-size:17px;padding:0 7px}
+.att-metrics{gap:6px}
+.att-metric{padding:10px;gap:2px}
+.att-metric strong{font-size:25px}
+.att-metric span{font-size:12px;line-height:1.3}
+.att-ranking{gap:4px}
+.att-rank{padding:6px;font-size:13px}
+.att-exceptions>div{padding:5px}
+
+/* Чат: короткие строки, один ряд действий, без прокрутки списка при обновлении. */
+.view-chat .hero-compact{display:none}
+.view-chat .page-title{margin-top:4px}
+.view-chat .chat-layout{grid-template-columns:minmax(175px,220px) minmax(0,1fr);height:clamp(700px,calc(100dvh - 135px),900px);min-height:0}
+.chat-list{padding:7px}
+.chat-entry{min-height:34px;padding:5px 7px;gap:5px}
+.chat-header{min-height:40px;padding:6px 10px;gap:6px}
+.chat-header .button{min-height:26px;padding:3px 6px}
+.chat-messages{padding:7px 12px;gap:3px}
+.message{padding:3px 6px;max-width:min(84%,620px);border-radius:11px 11px 11px 3px;font-size:13px;line-height:1.2}
+.message.mine{border-radius:11px 11px 3px 11px}
+.message-author{margin-bottom:0;gap:5px;line-height:1}
+.message-author .person-avatar{width:17px;height:17px;flex-basis:17px;font-size:9px}
+.message-author .online-dot{width:7px;height:7px;border-width:1px}
+.message .sender{font-size:12px;line-height:1.15;margin:0}
+.message-text{line-height:1.2}
+.message-foot{gap:3px;margin-top:1px;min-height:19px;flex-wrap:wrap}
+.message-foot .when{font-size:11px;white-space:nowrap}
+.message-foot button{font-size:11px;padding:0 2px;white-space:nowrap}
+.message-foot .reaction-strip{margin:0;min-height:19px;gap:2px;max-width:100%;flex-wrap:wrap}
+.message-foot .reaction-chip,.message-foot .reaction-trigger{min-height:19px;padding:1px 4px;font-size:11px;white-space:nowrap}
+.message-foot .reaction-chip span{font-size:10px}
+.message-tools{position:relative;flex:none}
+.message-tools summary{list-style:none;display:grid;place-items:center;min-width:21px;height:19px;border-radius:6px;cursor:pointer;font-size:16px;font-weight:800;color:#244b73;line-height:1}
+.message-tools summary::-webkit-details-marker{display:none}
+.message-tools summary:hover,.message-tools[open] summary{background:#cfdee7}
+.message-tools-menu{position:absolute;bottom:100%;right:0;z-index:6;display:grid;min-width:105px;padding:4px;border:1px solid #9eb0bd;border-radius:9px;background:#f5f7f8;box-shadow:0 6px 20px #172b3e30}
+.message-tools-menu button{justify-content:flex-start;padding:5px 7px;font-size:12px;min-height:27px}
+.message-tools-menu button:hover{background:#d9e6ee;text-decoration:none}
+.chat-compose{padding:5px 7px;gap:5px}
+.chat-compose textarea{min-height:32px;max-height:70px;padding:6px 8px}
+.chat-compose .button{height:32px;min-height:32px}
+.voice-note{min-height:37px;margin:2px 0;padding:3px 5px;gap:5px;border-radius:11px}
+.person-avatar.voice-avatar{width:30px;height:30px;flex-basis:30px}
+.voice-play{width:29px;height:29px;flex-basis:29px}
+.voice-content{gap:0}
+.voice-author{font-size:11px;line-height:1.2}
+.voice-wave{height:17px}
+.voice-bars i{max-height:16px}
+.voice-time{font-size:10px;line-height:1.2}
+.message.voice-message{width:auto;min-width:min(220px,90%);max-width:min(84%,380px);padding:3px 6px}
+.message.voice-message .voice-note{padding:2px 0}
+.mini-panel{width:min(390px,calc(100vw - 24px));height:min(610px,calc(100dvh - 90px))}
+.mini-panel .chat-messages{padding:6px 8px;gap:3px}
+.mini-panel .message{max-width:95%}
+.mini-panel .message.voice-message{max-width:98%}
+.mini-panel .mini-destination{padding:5px 7px}
+.mini-panel .chat-header{padding:5px 7px}
+
+html.large-text .button{min-height:40px}
+html.large-text .att-status{min-height:38px}
+@media(max-width:900px){.att-main{grid-template-columns:1fr}.att-main>.card:first-child{position:static}.view-chat .chat-layout{grid-template-columns:minmax(150px,190px) minmax(0,1fr)}}
+@media(max-width:600px){.main{padding:9px 10px 87px}.hero-compact{justify-content:flex-start}.hero-compact h1{display:none}.hero-compact .hero-actions{width:100%}.hero-compact .glass-tab{font-size:12px;padding:6px}.page-title{align-items:flex-start}.view-tasks .page-title,.view-review .page-title{align-items:flex-start}.task-order-bar .filter{min-width:0;width:100%}.att-selectors label{flex:1 1 130px}.att-selectors .filter{min-width:0;width:100%}.att-student{grid-template-columns:1fr;gap:5px}.att-status-buttons{justify-content:stretch}.att-status{flex:1 1 20%;min-width:0;white-space:normal}.view-chat .chat-layout{grid-template-columns:1fr;height:clamp(650px,calc(100dvh - 115px),840px)}.chat-list{flex:0 0 45px;padding:5px}.chat-entry{min-height:32px}.message{max-width:94%}.message-foot .reaction-strip{gap:1px}.message-foot .reaction-chip{padding:1px 3px}.mini-panel .message{max-width:98%}}
+@media(max-width:380px){.att-status{flex-basis:40%}.message-foot{flex-wrap:wrap}.message-foot .when{margin-right:auto}}
