@@ -8,6 +8,7 @@ const { File } = require('node:buffer');
 const store = new Map(), handlers = {}, app = { innerHTML: '' };
 const nodes = {};
 let lastDownload = '';
+let focusedComposer = 0;
 let played = 0, paused = 0;
 class AudioStub {
   constructor(url) { this.src = url; this.paused = true; this.ended = false; this.currentTime = 0; this.duration = 6; this.listeners = {}; }
@@ -28,6 +29,7 @@ class RecorderStub {
 }
 const document = {
   getElementById(id) { return id === 'app' ? app : nodes[id] || null; },
+  querySelector(selector) { return selector === '.chat-compose textarea' ? {focus() { focusedComposer++; }} : null; },
   createElement(tag) {
     if (tag === 'canvas') return { width: 0, height: 0, getContext() { return { drawImage() {} }; }, toBlob(done) { done(new Blob(['tiny image'], {type:'image/webp'})); } };
     return { remove() {}, click() { lastDownload = this.download || ''; } };
@@ -118,6 +120,24 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   await click({ dataset: { nav: 'chat' } }, 'nav');
   assert.match(app.innerHTML, /data-action="reaction-picker"/);
+  const textarea = {value:'Первая строкаВторая строка',selectionStart:13,selectionEnd:13,matches:selector=>selector==='.chat-compose textarea',
+    setRangeText(value,start,end){this.value=this.value.slice(0,start)+value+this.value.slice(end);}};
+  let submitByEnter=0;
+  textarea.form={dataset:{chatForm:'c1'},fields:{body:''},requestSubmit(){submitByEnter++;this.fields.body=textarea.value;void handlers.submit({target:this,preventDefault(){}});}};
+  let prevented=0;
+  handlers.keydown({key:'Enter',ctrlKey:true,target:textarea,preventDefault(){prevented++;}});
+  assert.equal(textarea.value,'Первая строка\nВторая строка');
+  assert.equal(submitByEnter,0);
+  handlers.keydown({key:'Enter',target:textarea,preventDefault(){prevented++;}});
+  await delay(10);
+  assert.equal(prevented,2);
+  assert.equal(submitByEnter,1);
+  assert.ok(focusedComposer > 0);
+  assert.ok(JSON.parse(store.get('fshk-demo')).messages.some(m=>m.body==='Первая строка\nВторая строка'));
+  nodes['chat-messages'] = {dataset:{conversation:'c1'},scrollTop:74,scrollHeight:540,clientHeight:260};
+  await click({ dataset:{action:'reaction-picker',kind:'message',id:'m1'} });
+  assert.equal(nodes['chat-messages'].scrollTop,74);
+  delete nodes['chat-messages'];
   await click({ dataset: { action: 'record', target: 'chat' } });
   await click({ dataset: { action: 'toggle-text' } });
   assert.match(app.innerHTML, /voice-record-compact recording/);
