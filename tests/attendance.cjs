@@ -26,6 +26,19 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.equal(saved().attendanceMarks.find(x=>x.student_id==='demo-s1'&&x.day===today).status,'left_early');
   assert.equal(restoredScroll,410);
   assert.match(app.innerHTML,/Ушли с занятий: [1-9]/);
+  const startYear=Number(today.slice(0,4))-(Number(today.slice(5,7))<9?1:0);
+  const sundayMonth=Array.from({length:12},(_,i)=>new Date(Date.UTC(startYear,8+i,1)).toISOString().slice(0,7))
+    .find(month=>new Date(`${month}-01T12:00:00Z`).getUTCDay()===0);
+  await handlers.change({target:{id:'att-month',value:sundayMonth}});
+  await click({action:'att-holidays-open'});
+  const calendar=app.innerHTML.match(/<div class="att-holiday-grid"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(calendar);
+  assert.match(calendar,/Пн[\s\S]*Вт[\s\S]*Ср[\s\S]*Чт[\s\S]*Пт[\s\S]*Сб[\s\S]*Вс/);
+  assert.equal((calendar.match(/class="att-holiday-empty"/g)||[]).length,6);
+  assert.match(calendar,new RegExp(`value="${sundayMonth}-01"`));
+  await click({action:'close-modal'});
+  await handlers.change({target:{id:'att-month',value:today.slice(0,7)}});
+  await click({action:'att-day',day:today});
   await click({action:'att-student-open',id:'demo-s1'});
   await submit('att-student-form',{full_name:'Арина Смирнова',excluded:'on'},{id:'demo-s1'});
   assert.equal(saved().students.find(x=>x.id==='demo-s1').excluded,true);
