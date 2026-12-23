@@ -21,9 +21,11 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.match(app.innerHTML,/Посещаемость/);
   assert.match(app.innerHTML,/Арина Смирнова/);
   const today=localDay();
-  await click({action:'att-day',day:today});
+  const markDay=Array.from({length:Number(today.slice(8))},(_,i)=>`${today.slice(0,7)}-${String(i+1).padStart(2,'0')}`)
+    .reverse().find(day=>![0,6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()));
+  await click({action:'att-day',day:markDay});
   await click({action:'att-mark',id:'demo-s1',status:'left_early'});
-  assert.equal(saved().attendanceMarks.find(x=>x.student_id==='demo-s1'&&x.day===today).status,'left_early');
+  assert.equal(saved().attendanceMarks.find(x=>x.student_id==='demo-s1'&&x.day===markDay).status,'left_early');
   assert.equal(restoredScroll,410);
   assert.match(app.innerHTML,/Ушли с занятий: [1-9]/);
   const startYear=Number(today.slice(0,4))-(Number(today.slice(5,7))<9?1:0);
@@ -35,19 +37,29 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.ok(calendar);
   assert.match(calendar,/Пн[\s\S]*Вт[\s\S]*Ср[\s\S]*Чт[\s\S]*Пт[\s\S]*Сб[\s\S]*Вс/);
   assert.equal((calendar.match(/class="att-holiday-empty"/g)||[]).length,6);
-  assert.match(calendar,new RegExp(`value="${sundayMonth}-01"`));
-  await click({action:'close-modal'});
+  assert.match(calendar,new RegExp(`value="${sundayMonth}-01"[^>]*checked`));
+  assert.doesNotMatch(calendar,new RegExp(`value="${sundayMonth}-02"[^>]*checked`));
+  const weekendDays=Array.from({length:new Date(Date.UTC(Number(sundayMonth.slice(0,4)),Number(sundayMonth.slice(5)),0)).getUTCDate()},(_,i)=>`${sundayMonth}-${String(i+1).padStart(2,'0')}`)
+    .filter(day=>[0,6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()));
+  await submit('att-holidays-form',{holiday:weekendDays.filter(day=>day!==`${sundayMonth}-01`)});
+  assert.equal(saved().attendanceHolidays.find(h=>h.group_id==='demo-g1'&&h.day===`${sundayMonth}-01`)?.is_off,false);
+  await click({action:'att-holidays-open'});
+  const opened=app.innerHTML.match(/<div class="att-holiday-grid"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+  assert.doesNotMatch(opened,new RegExp(`value="${sundayMonth}-01"[^>]*checked`));
+  await submit('att-holidays-form',{holiday:weekendDays});
+  assert.equal(saved().attendanceHolidays.find(h=>h.group_id==='demo-g1'&&h.day===`${sundayMonth}-01`)?.is_off,true);
   await handlers.change({target:{id:'att-month',value:today.slice(0,7)}});
-  await click({action:'att-day',day:today});
+  await click({action:'att-day',day:markDay});
   await click({action:'att-student-open',id:'demo-s1'});
   await submit('att-student-form',{full_name:'Арина Смирнова',excluded:'on'},{id:'demo-s1'});
   assert.equal(saved().students.find(x=>x.id==='demo-s1').excluded,true);
   assert.doesNotMatch(app.innerHTML,/data-action="att-mark" data-id="demo-s1"/);
   await click({action:'att-holidays-open'});
-  await submit('att-holidays-form',{holiday:[today]});
+  await submit('att-holidays-form',{holiday:[markDay]});
   assert.match(app.innerHTML,/Этот день отмечен серым как выходной/);
   await click({action:'att-holidays-open'});
-  await submit('att-holidays-form',{holiday:[]});
+  await submit('att-holidays-form',{holiday:Array.from({length:new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7)),0)).getUTCDate()},(_,i)=>`${today.slice(0,7)}-${String(i+1).padStart(2,'0')}`)
+    .filter(day=>[0,6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()))});
   await click({action:'att-student-open'});
   await submit('att-student-form',{full_name:'Новый Студент',excluded:''},{id:''});
   assert.ok(saved().students.some(s=>s.full_name==='Новый Студент'));
@@ -56,6 +68,18 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.match(app.innerHTML,/1 студентов · 1 групп/);
   await click({action:'att-import-run'});
   assert.ok(saved().groups.some(g=>g.name==='1ЖМ-1'));
+  await click({nav:'groups'},true);
+  await click({action:'edit-group',id:'demo-g2'});
+  await submit('group-form',{name:'2 ЭГС-9А',academic_year:saved().groups.find(g=>g.id==='demo-g2').academic_year,course:'2'},{id:'demo-g2'});
+  assert.equal(saved().groups.find(g=>g.id==='demo-g2').name,'2ЭГС-9А');
+  await click({action:'new-group'});
+  await submit('group-form',{name:'3ЖМ-1',academic_year:saved().groups.find(g=>g.id==='demo-g2').academic_year,course:'3'},{id:''});
+  await click({nav:'attendance'},true);
+  const options=app.innerHTML.match(/<select id="att-group"[^>]*>([\s\S]*?)<\/select>/)?.[1];
+  assert.ok(options);
+  assert.ok(options.indexOf('1 курс')<options.indexOf('2 курс')&&options.indexOf('2 курс')<options.indexOf('3 курс'));
+  assert.match(options,/2ЭГС-9А/);
+  assert.match(app.innerHTML,/Выберите день/);
   await click({nav:'attendance-analytics'},true);
   assert.match(app.innerHTML,/Группы по посещаемости/);
   assert.match(app.innerHTML,/Пришли и ушли/);
