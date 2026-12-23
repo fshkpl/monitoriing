@@ -241,7 +241,10 @@ create policy members_read on public.conversation_members for select to authenti
 create policy messages_read on public.messages for select to authenticated using(public.can_access_conversation(conversation_id));
 create policy messages_write on public.messages for insert to authenticated with check(sender_id=auth.uid() and public.can_access_conversation(conversation_id));
 create policy reads_read on public.conversation_reads for select to authenticated using(public.can_access_conversation(conversation_id));
-create policy attachments_read on public.attachments for select to authenticated using(public.can_view_attachment(id));
+-- INSERT ... RETURNING должен видеть собственную новую строку ещё до следующего SQL-запроса.
+-- can_view_attachment(id) читает таблицу повторно и может не увидеть эту строку в том же statement.
+create policy attachments_read on public.attachments for select to authenticated using(
+ public.is_active() and (owner_id=auth.uid() or public.can_view_attachment(id)));
 create policy attachments_write on public.attachments for insert to authenticated with check(
  owner_id=auth.uid() and storage_path like auth.uid()::text||'/%' and
  public.can_add_attachment(context,task_id,assignment_id,message_id));
