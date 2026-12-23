@@ -7,6 +7,7 @@ const { File } = require('node:buffer');
 
 const store = new Map(), handlers = {}, app = { innerHTML: '' };
 const nodes = {};
+let lastDownload = '';
 let played = 0, paused = 0;
 class AudioStub {
   constructor(url) { this.src = url; this.paused = true; this.ended = false; this.currentTime = 0; this.duration = 6; this.listeners = {}; }
@@ -27,7 +28,10 @@ class RecorderStub {
 }
 const document = {
   getElementById(id) { return id === 'app' ? app : nodes[id] || null; },
-  createElement() { return { remove() {}, click() {} }; },
+  createElement(tag) {
+    if (tag === 'canvas') return { width: 0, height: 0, getContext() { return { drawImage() {} }; }, toBlob(done) { done(new Blob(['tiny image'], {type:'image/webp'})); } };
+    return { remove() {}, click() { lastDownload = this.download || ''; } };
+  },
   documentElement: { classList: { toggle() {} } },
   addEventListener(type, fn) { handlers[type] = fn; },
   querySelectorAll() { return []; },
@@ -36,6 +40,8 @@ const document = {
 const sandbox = {
   document, window: { FSHK_CONFIG: {}, MediaRecorder: RecorderStub },
   MediaRecorder: RecorderStub, Audio: AudioStub, Blob, File, Date, URL,
+  createImageBitmap: async () => ({ width: 300, height: 250, close() {} }),
+  FileReader: class { readAsDataURL() { this.result = 'data:image/webp;base64,YXZhdGFy'; this.onload?.(); } },
   navigator: { mediaDevices: { async getUserMedia() { return { getTracks() { return [{ stop() {} }]; } }; } } },
   localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) },
   crypto: webcrypto, Intl, console, setTimeout, clearTimeout, setInterval, clearInterval,
@@ -111,6 +117,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(JSON.parse(store.get('fshk-demo')).attachments.find(a=>a.context==='task'&&a.file_name.endsWith('.xlsx')).office_version,2);
 
   await click({ dataset: { nav: 'chat' } }, 'nav');
+  assert.match(app.innerHTML, /data-action="reaction-picker"/);
   await click({ dataset: { action: 'record', target: 'chat' } });
   await click({ dataset: { action: 'toggle-text' } });
   assert.match(app.innerHTML, /voice-record-compact recording/);
@@ -126,11 +133,45 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(voice.mime_type, 'audio/webm');
   assert.match(voice.file_name, /^Голосовое_1s_/);
   assert.match(voice.storage_path, /^[a-z0-9-]+\/[a-z0-9-]+\.webm$/i);
+  await click({ dataset: { action: 'reaction-set', kind: 'message', id: JSON.parse(store.get('fshk-demo')).messages.at(-1).id, emoji: '👍' } });
+  assert.match(app.innerHTML, /reaction-chip chosen[^>]*>👍 <span>1<\/span>/);
+  await handlers.change({ target: { id: 'demo-role', value: 'd3' } });
+  await click({ dataset: { nav: 'chat' } }, 'nav');
+  const reactedMessage = JSON.parse(store.get('fshk-demo')).messages.at(-1).id;
+  await click({ dataset: { action: 'reaction-set', kind: 'message', id: reactedMessage, emoji: '👍' } });
+  assert.match(app.innerHTML, /👍 <span>2<\/span>/);
+  await handlers.change({ target: { id: 'demo-role', value: 'd1' } });
+  await click({ dataset: { nav: 'chat' } }, 'nav');
+  assert.match(app.innerHTML, /👍 <span>2<\/span>/);
+  await click({ dataset: { action: 'reaction-set', kind: 'message', id: reactedMessage, emoji: '👍' } });
+  assert.match(app.innerHTML, /👍 <span>1<\/span>/);
+  const picture = new File(['png'], 'фото.png', {type:'image/png'});
+  await handlers.change({ target: {files:[picture],value:'',hasAttribute(name){return name==='data-chat-files';}} });
+  await handlers.submit({ target: { dataset: { chatForm: 'c1' }, fields: {body:'Фото: https://example.com/pic?x=1&y=2 <script>alert(1)</script>'} }, preventDefault() {} });
+  assert.match(app.innerHTML, /href="https:\/\/example.com\/pic\?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(app.innerHTML, /<script>alert\(1\)<\/script>/);
+  const imageFile = JSON.parse(store.get('fshk-demo')).attachments.at(-1);
+  assert.match(app.innerHTML, new RegExp(`data-action="preview-file" data-id="${imageFile.id}"`));
+  await click({ dataset: { action: 'open-file', id: imageFile.id } });
+  assert.equal(lastDownload, 'фото.png');
+  await click({ dataset: { nav: 'profile' } }, 'nav');
+  await handlers.change({ target: { id: 'avatar-input', files: [picture], value:'' } });
+  assert.match(app.innerHTML, /src="data:image\/webp;base64,YXZhdGFy"/);
+  await click({ dataset: { action: 'avatar-remove' } });
+  assert.doesNotMatch(app.innerHTML, /data:image\/webp;base64,YXZhdGFy/);
+  await handlers.change({ target: { id: 'demo-role', value: 'd2' } });
+  await click({ dataset: { nav: 'chat' } }, 'nav');
+  await handlers.submit({ target: {dataset:{chatForm:'c1'}, fields:{body:'Новое сообщение для директора'}},preventDefault(){} });
+  await handlers.change({ target: { id: 'demo-role', value: 'd1' } });
+  assert.match(app.innerHTML, /data-nav="chat"[^>]*>[\s\S]*?class="nav-count">1<\/span>/);
+  assert.match(app.innerHTML, /mini-launch-count">1<\/span>/);
+  await click({ dataset: { nav: 'chat' } }, 'nav');
+  assert.doesNotMatch(app.innerHTML, /page-unread">1 новых/);
   await click({ dataset: { action: 'voice-toggle', id: voice.id } });
   await click({ dataset: { action: 'voice-toggle', id: voice.id } });
   assert.equal(played, 1);
   assert.ok(paused > 0);
-  const ownMessage=JSON.parse(store.get('fshk-demo')).messages.at(-1);
+  const ownMessage=JSON.parse(store.get('fshk-demo')).messages.find(m=>m.id===voice.message_id);
   await click({ dataset: { action: 'message-edit', id: ownMessage.id } });
   await handlers.submit({ target: { id: 'message-edit-form', dataset: {id: ownMessage.id}, fields: {body:'Исправленное сообщение'} }, preventDefault() {} });
   assert.match(app.innerHTML, /Исправленное сообщение/);
