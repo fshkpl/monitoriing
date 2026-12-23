@@ -804,24 +804,60 @@
     return `${me().id}/${uid()}${ext ? `.${ext}` : ''}`;
   };
   const storageUrl = path => `${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`;
-  async function storeFile(file, path) {
+  function showUploadProgress(label, percent = null) {
+    if (demo) return;
+    let panel = $('upload-progress');
+    if (!panel) {
+      panel = document.createElement('div'); panel.id = 'upload-progress'; panel.className = 'upload-progress';
+      panel.setAttribute?.('role', 'status'); panel.setAttribute?.('aria-live', 'polite');
+      document.body.append(panel);
+    }
+    const value = percent === null ? null : Math.max(0, Math.min(100, Math.round(percent)));
+    panel.innerHTML = `<span class="upload-spinner" aria-hidden="true"></span><div class="upload-progress-body"><div class="upload-progress-heading"><strong>${esc(label)}</strong><b>${value === null ? '…' : `${value}%`}</b></div><div class="upload-progress-track ${value === null ? 'indeterminate' : ''}" role="progressbar" aria-label="Загрузка файлов" aria-valuemin="0" aria-valuemax="100" ${value === null ? '' : `aria-valuenow="${value}"`}><span style="width:${value === null ? 40 : value}%"></span></div></div>`;
+  }
+  const hideUploadProgress = () => $('upload-progress')?.remove();
+  async function storeFile(file, path, index = 0, total = 1) {
     if (session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
-    const r = await fetch(storageUrl(path), { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
-    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || e.error || 'Не удалось загрузить файл'); }
+    const label = `Загрузка ${index + 1} из ${total}: ${file.name}`;
+    showUploadProgress(label, 0);
+    if (typeof XMLHttpRequest === 'undefined') {
+      const r = await fetch(storageUrl(path), { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || e.error || 'Не удалось загрузить файл'); }
+    } else {
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', storageUrl(path));
+        xhr.setRequestHeader('apikey', key);
+        xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
+        xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+        xhr.setRequestHeader('x-upsert', 'false');
+        xhr.upload.onprogress = event => { if (event.lengthComputable) showUploadProgress(label, event.loaded / event.total * 100); };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else { let e = {}; try { e = JSON.parse(xhr.responseText); } catch (_) { /* ответ не JSON */ } reject(new Error(e.message || e.error || `Ошибка загрузки файла ${xhr.status}`)); }
+        };
+        xhr.onerror = () => reject(new Error('Соединение прервалось во время загрузки файла'));
+        xhr.onabort = () => reject(new Error('Загрузка файла остановлена'));
+        xhr.send(file);
+      });
+    }
+    showUploadProgress(label, 100);
   }
   const removeStoredFile = path => fetch(storageUrl(path), { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined);
   async function stageFiles(files) {
     const staged = [];
     try {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         if (file.size > 52428800) throw new Error(`Файл «${file.name}» больше 50 МБ`);
         const path = storagePathFor(file);
-        await storeFile(file, path);
+        await storeFile(file, path, index, files.length);
         staged.push({ file, path });
       }
+      showUploadProgress('Файлы загружены. Сохраняю поручение или сообщение…');
       return staged;
     } catch (e) {
       await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      hideUploadProgress();
       throw e;
     }
   }
@@ -833,16 +869,19 @@
       const row = { context, task_id: context === 'task' ? id : null, assignment_id: ['submission', 'feedback'].includes(context) ? id : null, message_id: context === 'chat' ? id : null, owner_id: me().id, storage_path: path, file_name: file.name, mime_type: file.type || 'application/octet-stream', file_size: file.size, created_at: new Date().toISOString() };
       if (demo) { row.id = uid(); data.attachments.push(row); demoBlobs.set(row.id, file); await saveDemoBlob(row.id, file); added.push(row.id); continue; }
       try {
-        if (!staged) await storeFile(file, path);
+        if (!staged) await storeFile(file, path, index, files.length);
+        showUploadProgress(`Сохраняю вложение ${index + 1} из ${files.length}: ${file.name}`);
         const created = await rest('attachments', 'POST', row);
         added.push(created[0].id);
       } catch (e) {
         await removeStoredFile(path);
         if (staged) await Promise.all(staged.slice(index + 1).map(item => removeStoredFile(item.path)));
+        hideUploadProgress();
         e.uploadedCount = index;
         throw e;
       }
     }
+    hideUploadProgress();
     return added;
   }
   const demoBlobs = new Map();
@@ -1069,6 +1108,7 @@
       }
     } catch (e) {
       if (staged) await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      hideUploadProgress();
       throw e;
     }
     try { await uploadFiles(files, 'task', id, staged); }
@@ -1263,6 +1303,7 @@
       else { const messages = await rest('messages', 'POST', { conversation_id: cid, sender_id: me().id, body }); id = messages[0].id; }
     } catch (e) {
       if (staged) await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      hideUploadProgress();
       throw e;
     }
     try { await uploadFiles(files, 'chat', id, staged); }
