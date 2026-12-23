@@ -6,7 +6,8 @@ const downloads=[];
 const document={getElementById:id=>id==='app'?app:nodes[id]||null,documentElement:{classList:{toggle(){}}},
   createElement(){return {click(){downloads.push(this.download)},remove(){}}},addEventListener(type,fn){handlers[type]=fn},body:{append(){}},hidden:false};
 const URLMock={createObjectURL:()=>`blob:local`,revokeObjectURL(){}};
-const sandbox={document,window:{FSHK_CONFIG:{},confirm:()=>true},crypto:webcrypto,Date,Intl,Blob,URL:URLMock,
+let restoredScroll=null;
+const sandbox={document,window:{FSHK_CONFIG:{},confirm:()=>true,scrollY:410,scrollTo:(_x,y)=>{restoredScroll=y}},crypto:webcrypto,Date,Intl,Blob,URL:URLMock,
   localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   FormData:class {constructor(form){this.form=form}get(k){return this.form.fields?.[k]??''}getAll(k){return this.form.fields?.[k]??[]}},
   setTimeout,clearTimeout,setInterval,clearInterval,console};
@@ -23,6 +24,7 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   await click({action:'att-day',day:today});
   await click({action:'att-mark',id:'demo-s1',status:'left_early'});
   assert.equal(saved().attendanceMarks.find(x=>x.student_id==='demo-s1'&&x.day===today).status,'left_early');
+  assert.equal(restoredScroll,410);
   assert.match(app.innerHTML,/Ушли с занятий: [1-9]/);
   await click({action:'att-student-open',id:'demo-s1'});
   await submit('att-student-form',{full_name:'Арина Смирнова',excluded:'on'},{id:'demo-s1'});
@@ -52,8 +54,12 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   await handlers.change({target:{id:'demo-role',value:'d4'}});
   await click({nav:'attendance'},true);
   assert.match(app.innerHTML,/1П-21/);
+  assert.doesNotMatch(app.innerHTML,/data-nav="groups"/);
   assert.doesNotMatch(app.innerHTML,/2ЭГС-9 · архив/);
   assert.doesNotMatch(app.innerHTML,/data-nav="attendance-analytics"/);
+  for(const id of ['d3','d5']){await handlers.change({target:{id:'demo-role',value:id}});assert.doesNotMatch(app.innerHTML,/data-nav="groups"/);}
+  await handlers.change({target:{id:'demo-role',value:'d2'}});
+  assert.match(app.innerHTML,/data-nav="groups"/);
   const previous={profiles:[{id:'d1',full_name:'Директор',role:'director',active:true},{id:'d4',full_name:'Куратор',role:'teacher',active:true,is_curator:true}],me:{id:'d1'},
     settings:{analytics_roles:[]},tasks:[],assignments:[],events:[],attachments:[],conversations:[],members:[],messages:[],notifications:[],groupCurators:[{group_id:'g1',user_id:'d4'}],
     groups:[{id:'g1',name:'1ЖМ-1',academic_year:'2026/2027',course:1,active:true},{id:'g3',name:'3М-2',academic_year:'2026/2027',course:3,active:true}],
