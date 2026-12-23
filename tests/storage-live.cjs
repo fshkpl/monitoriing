@@ -12,7 +12,7 @@ const profiles = [
   { id: director, full_name: 'Директор колледжа', login: 'director@example.kz', role: 'director', active: true },
   { id: employee, full_name: 'Тестовый сотрудник', login: 'employee@example.kz', role: 'teacher', active: true },
 ];
-const attachments = [], tasks = [], requests = [], handlers = {}, local = new Map();
+const attachments = [], tasks = [], requests = [], handlers = {}, local = new Map(), elements = new Map(), progressSeen = [];
 let failStorage = true;
 local.set('fshk-session', JSON.stringify({ user: { id: director }, access_token: 'test', refresh_token: 'test', expires_at: Math.floor(Date.now() / 1000) + 3600 }));
 const reply = (payload, status = 200) => ({ ok: status < 400, status, text: async () => JSON.stringify(payload), json: async () => payload });
@@ -47,15 +47,30 @@ async function fetchMock(url, init = {}) {
 }
 const app = { innerHTML: '' };
 const document = {
-  getElementById: id => id === 'app' ? app : null,
-  createElement: () => ({ remove() {}, click() {} }),
+  getElementById: id => id === 'app' ? app : elements.get(id) || null,
+  createElement: () => {
+    const element = { id: '', setAttribute() {}, remove() { elements.delete(this.id); }, click() {} };
+    Object.defineProperty(element, 'innerHTML', { set(value) { if (this.id === 'upload-progress') progressSeen.push(value); } });
+    return element;
+  },
   documentElement: { classList: { toggle() {} } },
   addEventListener: (type, listener) => { handlers[type] = listener; },
-  querySelectorAll: () => [], body: { append() {} }, hidden: false,
+  querySelectorAll: () => [], body: { append(element) { elements.set(element.id, element); } }, hidden: false,
 };
+class XHRStub {
+  constructor() { this.upload = {}; this.headers = {}; }
+  open(method, url) { this.method = method; this.url = url; }
+  setRequestHeader(name, value) { this.headers[name] = value; }
+  send(file) {
+    this.upload.onprogress?.({ lengthComputable: true, loaded: Math.floor(file.size / 2), total: file.size });
+    fetchMock(this.url, { method: this.method, headers: this.headers, body: file }).then(async response => {
+      this.status = response.status; this.responseText = await response.text(); this.onload();
+    }).catch(error => { this.error = error; this.onerror(); });
+  }
+}
 const sandbox = {
   window: { FSHK_CONFIG: { supabaseUrl: 'https://example.supabase.co', publishableKey: 'sb_publishable_test' } },
-  document, fetch: fetchMock, crypto: webcrypto, File, Blob, URL, Date, Intl, console,
+  document, fetch: fetchMock, XMLHttpRequest: XHRStub, crypto: webcrypto, File, Blob, URL, Date, Intl, console,
   localStorage: { getItem: key => local.get(key) ?? null, setItem: (key, value) => local.set(key, value), removeItem: key => local.delete(key) },
   FormData: class { constructor(form) { this.fields = form.fields; } get(key) { return this.fields[key] ?? ''; } getAll(key) { return this.fields[key] ?? []; } },
   setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
@@ -72,6 +87,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8')
   await handlers.submit({ target: form, preventDefault() {} });
   assert.equal(tasks.length, 0, 'При ошибке Storage поручение не должно рассылаться');
   assert.equal(attachments.length, 0);
+  assert.equal(elements.has('upload-progress'), false, 'При ошибке индикатор загрузки должен закрыться');
 
   failStorage = false;
   requests.length = 0;
@@ -84,5 +100,9 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8')
   const dispatch = requests.findIndex(x => x.endpoint === '/rest/v1/rpc/create_task');
   assert.equal(storageUploads.length, 2);
   assert.ok(dispatch > requests.findIndex(x => x.endpoint === storageUploads[1].endpoint), 'Оба файла должны попасть в Storage до рассылки');
+  assert.ok(progressSeen.some(html => html.includes('Загрузка 1 из 2: Отчёт_колледжа.docx')));
+  assert.ok(progressSeen.some(html => html.includes('50%')), 'Ход отправки файла должен быть виден');
+  assert.ok(progressSeen.some(html => html.includes('Сохраняю вложение 2 из 2')));
+  assert.equal(elements.has('upload-progress'), false, 'После отправки индикатор должен закрыться');
   console.log('PASS: Storage принимает кириллические имена через ASCII-путь, сбой загрузки не отправляет поручение');
 })().catch(error => { console.error(error); process.exitCode = 1; });
