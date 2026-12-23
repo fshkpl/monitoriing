@@ -125,6 +125,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { action: 'toggle-text' } });
   assert.match(app.innerHTML, /Голосовое сообщение \(0:01\)/);
   await handlers.submit({ target: { dataset: { chatForm: 'c1' }, fields: { body: '' } }, preventDefault() {} });
+  assert.match(app.innerHTML, /class="message-tools"/);
   assert.match(app.innerHTML, /data-voice-player=/);
   assert.match(app.innerHTML, /voice-avatar/);
   assert.match(app.innerHTML, /voice-wave/);
