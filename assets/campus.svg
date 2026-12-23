@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 200" fill="none">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e8f5ff"/><stop offset="1" stop-color="#fff2ed"/></linearGradient><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cadcf9"/></linearGradient></defs>
+<path d="M0 0h750v200H0z" fill="url(#sky)"/><circle cx="653" cy="24" r="53" fill="#fff" opacity=".78"/><path d="M0 153c94-22 200-29 312-11 172 25 297-31 438-10v68H0z" fill="#d0efe9" opacity=".65"/>
+<path d="M188 100h390v87H188z" fill="url(#wall)" stroke="#92b1df" stroke-width="2"/><path d="M215 47h334l27 52H188z" fill="#e7f2ff" stroke="#97b6df" stroke-width="2"/><path d="M298 26h168v22H298z" fill="#fcfeff" stroke="#97b6df" stroke-width="2"/><path d="M327 32h109v12H327z" fill="#d9eafb"/><text x="347" y="41" font-family="sans-serif" font-size="9" fill="#234685">КОЛЛЕДЖ</text>
+<g fill="#bedaf3" stroke="#87b0d9"><path d="M217 111h35v49h-35zM265 111h35v49h-35zM313 111h35v49h-35zM425 111h35v49h-35zM473 111h35v49h-35zM521 111h35v49h-35z"/></g><path d="M367 112h42v75h-42z" fill="#a9c9e8" stroke="#739fce" stroke-width="2"/>
+<g fill="#78baac"><path d="M153 96c-40-48-66 5-31 25-30 10-6 39 21 24 20 28 52-10 25-26 18-15 4-39-15-23z"/><path d="M613 97c-38-50-70 7-33 27-29 9-6 38 20 22 20 28 51-6 26-24 16-19 3-39-13-25z"/></g><path d="M145 130v61m463-60v60" stroke="#8eaa89" stroke-width="7"/><path d="M0 187h750" stroke="#8bb8bf" stroke-width="4"/>
+</svg>

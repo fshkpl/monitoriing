@@ -1,0 +1,6 @@
+project_id = "fshk-monitoring"
+
+[functions.manage-user]
+verify_jwt = true
+[functions.office-editor]
+verify_jwt = false

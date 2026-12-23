@@ -1,0 +1,161 @@
+/* Проверка основных сценариев без браузера и внешних пакетов: node tests/smoke.cjs */
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { webcrypto } = require('node:crypto');
+const { File } = require('node:buffer');
+
+const store = new Map(), handlers = {}, app = { innerHTML: '' };
+const nodes = {};
+let played = 0, paused = 0;
+class AudioStub {
+  constructor(url) { this.src = url; this.paused = true; this.ended = false; this.currentTime = 0; this.duration = 6; this.listeners = {}; }
+  addEventListener(name, fn) { this.listeners[name] = fn; }
+  async play() { this.paused = false; played++; this.listeners.play?.(); }
+  pause() { this.paused = true; paused++; this.listeners.pause?.(); }
+}
+class RecorderStub {
+  constructor() { this.state = 'inactive'; this.mimeType = 'audio/webm'; }
+  start() { this.state = 'recording'; }
+  stop() {
+    this.state = 'inactive';
+    setTimeout(() => {
+      this.ondataavailable?.({ data: new Blob(['voice bytes'], { type: this.mimeType }) });
+      this.onstop?.();
+    }, 0);
+  }
+}
+const document = {
+  getElementById(id) { return id === 'app' ? app : nodes[id] || null; },
+  createElement() { return { remove() {}, click() {} }; },
+  documentElement: { classList: { toggle() {} } },
+  addEventListener(type, fn) { handlers[type] = fn; },
+  querySelectorAll() { return []; },
+  body: { append() {} }, hidden: false
+};
+const sandbox = {
+  document, window: { FSHK_CONFIG: {}, MediaRecorder: RecorderStub },
+  MediaRecorder: RecorderStub, Audio: AudioStub, Blob, File, Date, URL,
+  navigator: { mediaDevices: { async getUserMedia() { return { getTracks() { return [{ stop() {} }]; } }; } } },
+  localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) },
+  crypto: webcrypto, Intl, console, setTimeout, clearTimeout, setInterval, clearInterval,
+  fetch: async url => { if (String(url).startsWith('assets/template.')) return { ok: true, blob: async () => new Blob(['sample template']) }; throw new Error(`Unexpected fetch: ${url}`); },
+  FormData: class {
+    constructor(form) { this.form = form; }
+    get(key) { return this.form.fields?.[key] ?? ''; }
+    getAll(key) { return this.form.fields?.[key] ?? []; }
+  }
+};
+sandbox.window.confirm = () => true;
+sandbox.window.FSHKOfficeLite = {
+  column: n => String.fromCharCode(64+n),
+  async open(_file,name) { return name.endsWith('.xlsx') ? {kind:'sheet',sheets:[{name:'Лист',cells:{A1:'Заголовок'},rows:12,cols:8}],sheet:0} : {kind:'word',paragraphs:['Начальный текст'],visible:1}; },
+  async save(model) { return new Blob([JSON.stringify(model.kind==='word'?model.paragraphs:model.sheets[0].cells)]); }
+};
+vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8'), sandbox);
+
+async function click(node, kind = 'action') {
+  const event = { target: { closest(selector) {
+    return selector === (kind === 'nav' ? '[data-nav]' : '[data-action]') ? node : null;
+  } } };
+  await handlers.click(event);
+}
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+(async () => {
+  assert.match(app.innerHTML, /Контроль работы колледжа/);
+  await click({ dataset: { nav: 'tasks' } }, 'nav');
+  assert.match(app.innerHTML, /month-section/);
+  const month = app.innerHTML.match(/data-action="month-toggle" data-month="([^"]+)"/)[1];
+  await click({ dataset: { action: 'month-toggle', month } });
+  assert.match(app.innerHTML, new RegExp(`data-month="${month}" aria-expanded="false"`));
+  await handlers.change({ target: { id: 'task-sort', value: 'title' } });
+  assert.equal(store.get('fshk-task-sort'), 'title');
+  await handlers.change({ target: { id: 'month-basis', value: 'created_at' } });
+  assert.match(app.innerHTML, /По месяцу создания/);
+  await click({ dataset: { action: 'toggle-month-groups' } });
+  assert.equal(store.get('fshk-task-groups'), '0');
+
+  await click({ dataset: { nav: 'analytics' } }, 'nav');
+  assert.match(app.innerHTML, /График от всех назначений/);
+  assert.match(app.innerHTML, /data-action="chart-task"/);
+  await handlers.change({ target: { dataset: { chartGroup: 'trend', chartKey: 'overdue' }, checked: false } });
+  assert.match(app.innerHTML, /data-chart-key="overdue"\s*>/);
+  await click({ dataset: { action: 'chart-task', id: 't1' } });
+  assert.match(app.innerHTML, /Поручил/);
+  await click({ dataset: { action: 'close-modal' } });
+  await click({ dataset: { nav: 'review' } }, 'nav');
+  assert.match(app.innerHTML, /На проверке/);
+  assert.match(app.innerHTML, /data-action="review-open" data-id="a3"/);
+
+  await click({ dataset: { action: 'task-detail', id: 't1' } });
+  assert.match(app.innerHTML, /Создать общий документ/);
+  await click({ dataset: { action: 'office-create', id: 't1', kind: 'docx' } });
+  assert.match(app.innerHTML, /Демо-редактор Word/);
+  await handlers.input({ target: { dataset: { officeParagraph: '0' }, value: 'Документ обновлён', matches() { return false; } } });
+  await click({ dataset: { action: 'office-demo-save' } });
+  const shared=JSON.parse(store.get('fshk-demo')).attachments.find(a=>a.context==='task'&&a.file_name.endsWith('.docx'));
+  assert.equal(shared.office_version,2);
+  assert.match(app.innerHTML, /Общий документ · версия 2/);
+  await click({ dataset: { action: 'office-history', id: shared.id } });
+  assert.match(app.innerHTML, /Версия 1/);
+  assert.match(app.innerHTML, /Версия 2/);
+  await click({ dataset: { action: 'close-modal' } });
+  await click({ dataset: { action: 'task-detail', id: 't1' } });
+  await click({ dataset: { action: 'office-create', id: 't1', kind: 'xlsx' } });
+  assert.match(app.innerHTML, /Демо-редактор Excel/);
+  await handlers.input({ target: { dataset: { officeCell: 'A1' }, value: 'Показатель', matches() { return false; } } });
+  await click({ dataset: { action: 'office-demo-save' } });
+  assert.equal(JSON.parse(store.get('fshk-demo')).attachments.find(a=>a.context==='task'&&a.file_name.endsWith('.xlsx')).office_version,2);
+
+  await click({ dataset: { nav: 'chat' } }, 'nav');
+  await click({ dataset: { action: 'record', target: 'chat' } });
+  await click({ dataset: { action: 'toggle-text' } });
+  assert.match(app.innerHTML, /voice-record-compact recording/);
+  await click({ dataset: { action: 'record', target: 'chat' } });
+  await click({ dataset: { action: 'toggle-text' } });
+  assert.match(app.innerHTML, /Голосовое сообщение \(0:01\)/);
+  await handlers.submit({ target: { dataset: { chatForm: 'c1' }, fields: { body: '' } }, preventDefault() {} });
+  assert.match(app.innerHTML, /data-voice-player=/);
+  assert.match(app.innerHTML, /voice-avatar/);
+  assert.match(app.innerHTML, /voice-wave/);
+  assert.doesNotMatch(app.innerHTML, /Голосовое_1s_/);
+  const voice = JSON.parse(store.get('fshk-demo')).attachments.at(-1);
+  assert.equal(voice.mime_type, 'audio/webm');
+  await click({ dataset: { action: 'voice-toggle', id: voice.id } });
+  await click({ dataset: { action: 'voice-toggle', id: voice.id } });
+  assert.equal(played, 1);
+  assert.ok(paused > 0);
+  const ownMessage=JSON.parse(store.get('fshk-demo')).messages.at(-1);
+  await click({ dataset: { action: 'message-edit', id: ownMessage.id } });
+  await handlers.submit({ target: { id: 'message-edit-form', dataset: {id: ownMessage.id}, fields: {body:'Исправленное сообщение'} }, preventDefault() {} });
+  assert.match(app.innerHTML, /Исправленное сообщение/);
+  await click({ dataset: { action: 'message-readers', id: ownMessage.id } });
+  assert.match(app.innerHTML, /Просмотры сообщения/);
+  await click({ dataset: { action: 'close-modal' } });
+  await click({ dataset: { action: 'message-delete', id: ownMessage.id } });
+  assert.match(app.innerHTML, /Сообщение удалено/);
+  await click({ dataset: { nav: 'dashboard' } }, 'nav');
+  await click({ dataset: { action: 'mini-chat' } });
+  await click({ dataset: { action: 'chat-picker' } });
+  assert.match(app.innerHTML, /Найти сотрудника/);
+
+  await click({ dataset: { action: 'review-open', id: 'a3' } });
+  await click({ dataset: { action: 'record', target: 'modal' } });
+  await click({ dataset: { action: 'record', target: 'modal' } });
+  nodes['review-form'] = { dataset: { id: 'a3' }, fields: { note: '' } };
+  await click({ dataset: { action: 'review-decide', decision: 'revision' } });
+  const saved = JSON.parse(store.get('fshk-demo'));
+  assert.equal(saved.assignments.find(a => a.id === 'a3').status, 'revision');
+  assert.ok(saved.attachments.some(a => a.context === 'feedback' && a.assignment_id === 'a3' && a.mime_type === 'audio/webm'));
+  await click({ dataset: { action: 'review-open', id: 'a3' } });
+  assert.match(app.innerHTML, /Предыдущий комментарий/);
+  assert.match(app.innerHTML, /data-voice-player=/);
+
+  await click({ dataset: { action: 'create-task' } });
+  await click({ dataset: { action: 'record', target: 'modal' } });
+  await click({ dataset: { action: 'close-modal' } });
+  await delay(5);
+  assert.equal(JSON.parse(store.get('fshk-demo')).attachments.length, saved.attachments.length);
+  console.log('PASS: месяцы, графики, очередь проверки, Word/Excel, версии, чат, запись и голосовая доработка');
+})().catch(error => { console.error(error); process.exitCode = 1; });

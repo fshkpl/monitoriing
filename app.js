@@ -1,0 +1,1652 @@
+/* ФСХК · Мониторинг платформа. Без сборки и внешних библиотек. */
+(() => {
+  'use strict';
+  const conf = window.FSHK_CONFIG || {};
+  const demo = !conf.supabaseUrl || !conf.publishableKey;
+  const base = String(conf.supabaseUrl || '').replace(/\/$/, '');
+  const key = String(conf.publishableKey || '');
+  const roles = { director: 'Директор', administration: 'Администрация', staff: 'Рабочий персонал', teacher: 'Преподаватель', master: 'Мастер' };
+  const statuses = { assigned: ['К выполнению', 'blue'], submitted: ['На проверке', 'orange'], revision: ['На доработке', 'red'], approved: ['Принято', 'green'] };
+  const states = { active: 'Активно', paused: 'Приостановлено', cancelled: 'Отменено', deleted: 'Удалено' };
+  const el = document.getElementById('app');
+  const glyphs = {
+    dashboard: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    tasks: '<path d="M8 3h9l4 4v14H3V3h5z"/><path d="M17 3v5h4M7 13l2 2 4-4M14 14h4M7 19h11"/>',
+    review: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM8 11h8M8 15h5"/>',
+    chart: '<path d="M3 20h18M6 17V9m6 8V4m6 13v-6"/>',
+    chat: '<path d="M20 14a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4z"/><path d="M8 10h8M8 13h6"/>',
+    people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M17 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 5v1"/>',
+    groups: '<path d="M12 2 2 8l10 6 10-6zM5 11v6l7 4 7-4v-6"/>',
+    reports: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9zM10 21h4"/>',
+    plus: '<path d="M12 4v16M4 12h16"/>',
+    check: '<path d="m4 12 5 5L20 6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+    alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
+    folder: '<path d="M3 6h6l2 2h10v12H3z"/>',
+    download: '<path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/>',
+    mic: '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
+    play: '<path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
+    pause: '<rect x="7" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" stroke="none"/>',
+    send: '<path d="m2 3 20 9-20 9 4-9zM6 12h16"/>',
+    paperclip: '<path d="m8 12 7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-9-9l10-10"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6M17 2v6M3 10h18"/>',
+    attendance: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6M17 2v6M3 10h18m-13 5 2 2 4-4"/>',
+    'attendance-analytics': '<path d="M3 20h18M6 17l4-5 4 3 5-9M17 6h2v3"/>',
+    filter: '<path d="M3 4h18l-7 8v7l-4 2v-9z"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/>',
+    logout: '<path d="M9 3H4v18h5M14 7l5 5-5 5m5-5H8"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>'
+  };
+  const ico = (n, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[n] || glyphs.info}</svg>`;
+  const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const initials = s => String(s || '?').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+  const isoDay = n => new Date(Date.now() + n * 86400000).toISOString();
+  const fmt = (date, opts = { day: 'numeric', month: 'short', year: 'numeric' }) => date ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'Asia/Qyzylorda', ...opts }).format(new Date(date)) : '—';
+  const fmtTime = date => fmt(date, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const localInput = date => { const d = new Date(date || Date.now() + 7 * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const clock = seconds => { const n = Math.max(0, Math.floor(Number(seconds) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
+  const monthKey = value => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Qyzylorda', year: 'numeric', month: '2-digit' }).formatToParts(new Date(value));
+    return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}`;
+  };
+  const monthName = key => { const name = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(new Date(`${key}-15T12:00:00`)); return name[0].toUpperCase() + name.slice(1); };
+  const localDay = () => { const p = new Intl.DateTimeFormat('en-US', {timeZone:'Asia/Qyzylorda',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()); const part=k=>p.find(x=>x.type===k).value; return `${part('year')}-${part('month')}-${part('day')}`; };
+  const schoolYear = day => { const y=Number(day.slice(0,4))-(Number(day.slice(5,7))<9?1:0); return `${y}/${y+1}`; };
+  const yearBounds = year => { const start=Number(year.slice(0,4)); return [`${start}-09`,`${start+1}-08`]; };
+  const inYear = (day,year) => { const [a,b]=yearBounds(year); return day.slice(0,7)>=a&&day.slice(0,7)<=b; };
+  const shiftMonth=(key,offset)=>{const [y,m]=key.split('-').map(Number);return new Date(Date.UTC(y,m-1+offset,15)).toISOString().slice(0,7);};
+  const daysInMonth=key=>new Date(Date.UTC(Number(key.slice(0,4)),Number(key.slice(5,7)),0)).getUTCDate();
+  function savedFoldedMonths() { try { const value = JSON.parse(localStorage.getItem('fshk-folded-months') || '[]'); return Array.isArray(value) ? value.filter(x => typeof x === 'string') : []; } catch (_) { return []; } }
+  const blobDownload = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
+  const csvDownload = (name, rows) => blobDownload(name, new Blob(['\uFEFF', rows.map(row => row.map(v => { const value=String(v ?? ''); return `"${(/^[\s]*[=+@\-]/.test(value)?"'":'')+value.replaceAll('"','""')}"`; }).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  const $ = id => document.getElementById(id);
+
+  let session = null, refreshPromise = null, toastTimer;
+  let data = {};
+  const state = { view: 'dashboard', period: 'year', largeText: localStorage.getItem('fshk-large-text') === '1', modal: null, selectedChat: null, chatMini: false, notifyOpen: false, taskFilter: 'all', taskSort: localStorage.getItem('fshk-task-sort') || 'due_asc', groupByMonth: localStorage.getItem('fshk-task-groups') !== '0', monthBasis: localStorage.getItem('fshk-month-basis') || 'due_at', monthFilter: '', collapsedMonths: savedFoldedMonths(), search: '', chartLines: { done: true, onTime: true, overdue: true }, taskChartLines: { approved: true, late: true, review: false }, chartPage: 0, chatPicker: false, chatPickerSearch: '', pendingFiles: [], chatFiles: [], chatDraft: '', recorder: null, recordingTarget: null, recordingStarted: 0, recordingSeconds: 0, recordTimer: null, recordingGeneration: 0, recordCompletion: null, importRows: null, importReport: null, busy: false, playback: null, loadingVoiceId: null, voiceDurations: {}, voiceGeneration: 0 };
+  state.officeDraft = null;
+  Object.assign(state,{attYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attLines:{visited:true,absent:true,sick:true,left_early:true}});
+  let officeEditor = null, officeScriptPromise = null;
+  const me = () => data.me || null;
+  const profile = id => (data.profiles || []).find(p => p.id === id) || { full_name: 'Сотрудник', role: '' };
+  const canManage = () => ['director', 'administration', 'staff'].includes(me()?.role);
+  const isDirector = () => me()?.role === 'director';
+  const canAnalyze = () => canManage() || (data.settings?.analytics_roles || []).includes(me()?.role) || (me()?.is_curator && (data.settings?.analytics_roles || []).includes('curator'));
+  const canAttendAnalyze=()=>['director','administration','staff'].includes(me()?.role);
+  const myCuratorGroups=()=>new Set((data.groupCurators||[]).filter(c=>c.user_id===me()?.id).map(c=>c.group_id));
+  const canAttend=()=>canAttendAnalyze()||myCuratorGroups().size>0;
+  const canEditAttendance=id=>['director','administration'].includes(me()?.role)||myCuratorGroups().has(id);
+  const unread = () => (data.notifications || []).filter(n => !n.read_at).length;
+  const task = id => (data.tasks || []).find(t => t.id === id);
+  const assignment = id => (data.assignments || []).find(a => a.id === id);
+  const taskAssignments = id => (data.assignments || []).filter(a => a.task_id === id);
+  const myAssignment = id => taskAssignments(id).find(a => a.user_id === me()?.id);
+  const taskEvents = id => (data.events || []).filter(e => e.task_id === id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const activeTasks = () => (data.tasks || []).filter(t => t.state !== 'deleted');
+  const statusBadge = a => { if (!a) return ''; const [label, tone] = statuses[a.status] || ['—', 'blue']; return `<span class="pill ${tone}">${label}</span>`; };
+  const stateBadge = t => t.state === 'active' ? '' : `<span class="pill ${t.state === 'paused' ? 'orange' : 'red'}">${states[t.state]}</span>`;
+  const dueBadge = t => `<span class="pill ${new Date(t.due_at) < Date.now() && t.state === 'active' ? 'red' : 'blue'}">${ico('calendar', 13)} ${fmt(t.due_at)}</span>`;
+  function flash(message, error = false) { let box = $('toast'); if (box) box.remove(); box = document.createElement('div'); box.id = 'toast'; box.className = `toast${error ? ' error' : ''}`; box.textContent = message; document.body.append(box); clearTimeout(toastTimer); toastTimer = setTimeout(() => box.remove(), 4600); }
+  function resetSession() { stopRecording(true); stopVoice(); try { officeEditor?.destroyEditor?.(); } catch (_) { /* сеанс завершён */ } officeEditor=null; state.officeDraft=null; state.modal=null; state.attData=null; state.attYearChecked=false; session = null; localStorage.removeItem('fshk-session'); data = {}; }
+
+  async function refreshToken() {
+    if (refreshPromise) return refreshPromise;
+    refreshPromise = (async () => {
+      if (!session?.refresh_token) throw new Error('Войдите снова');
+      const r = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
+      if (!r.ok) { resetSession(); render(); throw new Error('Сеанс истёк. Войдите снова.'); }
+      session = await r.json(); session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+      localStorage.setItem('fshk-session', JSON.stringify(session)); return session.access_token;
+    })().finally(() => { refreshPromise = null; });
+    return refreshPromise;
+  }
+  async function request(path, options = {}, retry = true) {
+    if (!demo && session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
+    const headers = { apikey: key, ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}), ...(options.body !== undefined && typeof options.body !== 'string' && !(options.body instanceof Blob) ? { 'Content-Type': 'application/json' } : {}), ...options.headers };
+    const body = options.body === undefined ? undefined : (typeof options.body === 'string' || options.body instanceof Blob ? options.body : JSON.stringify(options.body));
+    const response = await fetch(base + path, { ...options, headers, body });
+    if (response.status === 401 && retry && session?.refresh_token) { await refreshToken(); return request(path, options, false); }
+    if (!response.ok) { const j = await response.json().catch(() => ({})); throw new Error(j.message || j.msg || j.error_description || j.error || `Ошибка ${response.status}`); }
+    if (response.status === 204) return null;
+    const text = await response.text(); return text ? JSON.parse(text) : null;
+  }
+  const list = (name, query = 'select=*') => request(`/rest/v1/${name}?${query}`);
+  const rpc = (name, params) => request(`/rest/v1/rpc/${name}`, { method: 'POST', body: params });
+  async function listPages(name, query) {
+    const rows = []; let offset = 0;
+    while (offset < 50000) {
+      const page = await list(name, `${query}&limit=1000&offset=${offset}`);
+      rows.push(...page); if (page.length < 1000) break; offset += 1000;
+    }
+    return rows;
+  }
+  async function analyticsPages() {
+    const rows = []; let offset = 0;
+    while (offset < 50000) {
+      const page = await request(`/rest/v1/rpc/analytics_snapshot?order=task_id.asc,user_id.asc&limit=1000&offset=${offset}`, { method: 'POST', body: {} });
+      rows.push(...page); if (page.length < 1000) break; offset += 1000;
+    }
+    return rows;
+  }
+  const rest = (name, method, body, query = '') => request(`/rest/v1/${name}${query ? `?${query}` : ''}`, { method, body, headers: { Prefer: 'return=representation' } });
+  const admin = payload => request('/functions/v1/manage-user', { method: 'POST', body: payload });
+  async function login(email, password) {
+    const r = await fetch(`${base}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(result.error_description || result.msg || 'Неверный логин или пароль');
+    session = result; session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
+    localStorage.setItem('fshk-session', JSON.stringify(session));
+    try { await loadData(); await ensureSchoolYear(); } catch (e) { resetSession(); throw e; }
+  }
+  async function loadData() {
+    if (demo) { if (!data.me) initDemo(); return; }
+    const id = session?.user?.id;
+    if (!id) throw new Error('Сеанс не найден');
+    const mine = await list('profiles', `select=*&id=eq.${encodeURIComponent(id)}`);
+    if (!mine[0]?.active) throw new Error('Профиль не создан или доступ отключён. Обратитесь к директору.');
+    const results = await Promise.all([
+      list('profiles', 'select=*&order=full_name.asc&limit=1000'), list('app_settings'),
+      listPages('tasks', 'select=*&order=created_at.desc,id.asc'), listPages('task_assignments', 'select=*&order=id.asc'),
+      listPages('task_events', 'select=*&order=created_at.desc,id.asc'), listPages('attachments', 'select=*&order=id.asc'),
+      list('conversations', 'select=*&limit=1000'), list('conversation_members', 'select=*&limit=2000'),
+      list('messages', 'select=*&order=created_at.desc&limit=1000'), list('notifications', 'select=*&order=created_at.desc&limit=250'),
+      list('study_groups', 'select=*&limit=500'), list('group_curators', 'select=*&limit=1000'),
+      list('profile_private', `select=*&user_id=eq.${encodeURIComponent(id)}`),
+      listPages('conversation_reads', 'select=*&order=conversation_id.asc,user_id.asc'),
+      listPages('office_revisions', 'select=*&order=attachment_id.asc,version.desc').catch(() => [])
+    ]);
+    const [profiles, settings, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile, reads, officeRevisions] = results;
+    data = { profiles, me: profiles.find(p => p.id === id), settings: settings[0] || {}, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile: privateProfile[0] || {}, reads, officeRevisions };
+    if (canAnalyze()) data.analyticsRows = await analyticsPages();
+    if (!state.selectedChat || !conversations.some(c => c.id === state.selectedChat)) state.selectedChat = conversations.find(c => c.kind === 'channel' && !c.target_role)?.id || conversations[0]?.id;
+  }
+  async function reload() { if (demo) saveDemo(); else await loadData(); render(); }
+
+  function initDemo() {
+    try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
+    const profiles = [
+      ['d1', 'Директор колледжа', 'director', 'Директор', false],
+      ['d2', 'Заместитель директора', 'administration', 'Заместитель директора', false],
+      ['d3', 'Методист', 'staff', 'Методист', false],
+      ['d4', 'Анна Петрова', 'teacher', 'Преподаватель', true],
+      ['d5', 'Руслан Сергеев', 'master', 'Мастер производственного обучения', true],
+      ['d6', 'Елена Миронова', 'teacher', 'Преподаватель', false],
+      ['d7', 'Ирина Волкова', 'staff', 'Бухгалтер', false]
+    ].map(([id, full_name, role, position, is_curator]) => ({ id, full_name, role, position, is_curator, login: id + '@demo.fshk.kz', active: true }));
+    const sample = [
+      ['t1', 'Подготовить материалы к методсовету', 'Представить итоговые материалы и краткий отчёт о работе за семестр.', -9, -2, 'd1'],
+      ['t2', 'Обновить рабочие программы', 'Проверьте актуальность программ и приложите обновлённые файлы.', -5, 5, 'd2'],
+      ['t3', 'Сверить инвентаризационную ведомость', 'Загрузить заполненную ведомость по кабинету.', -3, 3, 'd3'],
+      ['t4', 'Составить план открытого занятия', 'Подготовить план и отправить на проверку.', -1, 9, 'd1'],
+      ['t5', 'Отчёт о работе мастерской', 'Приложить фото и краткий отчёт.', -2, -1, 'd2']
+    ];
+    const tasks = sample.map(([id, title, description, created, due, creator_id]) => ({ id, title, description, creator_id, created_at: isoDay(created), updated_at: isoDay(created), due_at: isoDay(due), state: 'active', revision: 1 }));
+    const assignments = [
+      ['a1', 't1', 'd4', 'approved'], ['a2', 't1', 'd5', 'approved'], ['a3', 't1', 'd6', 'submitted'],
+      ['a4', 't2', 'd4', 'revision'], ['a5', 't2', 'd6', 'assigned'], ['a6', 't2', 'd5', 'approved'],
+      ['a7', 't3', 'd7', 'approved'], ['a8', 't3', 'd5', 'assigned'], ['a9', 't4', 'd4', 'assigned'],
+      ['a10', 't4', 'd6', 'assigned'], ['a11', 't5', 'd5', 'assigned']
+    ].map(([id, task_id, user_id, status], i) => ({ id, task_id, user_id, status, submission_note: status === 'submitted' ? 'Материалы подготовлены, прошу проверить.' : '', feedback_note: status === 'revision' ? 'Пожалуйста, дополните второй раздел.' : '', submitted_at: ['submitted', 'approved', 'revision'].includes(status) ? isoDay(-i % 4) : null, approved_at: status === 'approved' ? isoDay(-i % 3) : null, updated_at: isoDay(-i % 3) }));
+    const conversations = [ ['c1', 'Общий чат', null], ['c2', 'Администрация', 'administration'], ['c3', 'Рабочий персонал', 'staff'], ['c4', 'Преподаватели', 'teacher'], ['c5', 'Мастера', 'master'], ['c6', 'Кураторы', 'curator'] ].map(([id, title, target_role]) => ({ id, title, target_role, kind: 'channel' }));
+    data = { profiles, me: profiles[0], privateProfile: {}, privateProfiles: {}, settings: { allow_director_assignments: false, analytics_roles: [] }, tasks, assignments, events: [{ id: 'e1', task_id: 't1', assignment_id: 'a3', actor_id: 'd6', kind: 'submitted', body: 'Материалы подготовлены', created_at: isoDay(-1) }], attachments: [], officeRevisions: [], conversations, members: [], messages: [{ id: 'm1', conversation_id: 'c1', sender_id: 'd2', body: 'Добро пожаловать в общий чат колледжа!', created_at: isoDay(-1) }], reads: [], notifications: [{ id: 'n1', user_id: 'd1', kind: 'task_submitted', body: 'Новый результат ожидает проверки', task_id: 't1', created_at: isoDay(-1), read_at: null }], groups: [], groupCurators: [] };
+    seedAttendanceDemo(); rolloverDemoYear(); state.selectedChat = 'c1'; saveDemo();
+  }
+  function seedAttendanceDemo() {
+    data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= [];
+    if (data.groups.length) return;
+    const year=schoolYear(localDay());
+    data.groups.push({id:'demo-g1',name:'1П-21',course:1,academic_year:year,active:true},
+      {id:'demo-g2',name:'2ЭГС-9',course:2,academic_year:year,active:true});
+    data.groupCurators.push({group_id:'demo-g1',user_id:'d4'},{group_id:'demo-g2',user_id:'d5'});
+    const names=[['demo-g1','Арина Смирнова','Виктор Орлов','Мария Иванова','Данияр Садыков','Екатерина Ким'],
+      ['demo-g2','Никита Сергеев','Алия Ахметова','Илья Попов','Кристина Морозова']];
+    for (const [group_id,...list] of names) list.forEach((full_name,i)=>data.students.push({id:`demo-s${data.students.length+1}`,group_id,full_name,excluded:false,removed_at:null,created_at:new Date().toISOString()}));
+    const today=localDay();
+    for(let back=0;back<18;back++) {
+      const d=new Date(`${today}T12:00:00Z`);d.setUTCDate(d.getUTCDate()-back);
+      const day=d.toISOString().slice(0,10);
+      if(!inYear(day,year)||d.getUTCDay()===0) continue;
+      for(const [i,s] of data.students.entries()) {
+        const status=(i+back)%17===0?'left_early':(i*3+back)%13===0?'sick':(i+back*2)%9===0?'absent':'present';
+        data.attendanceMarks.push({id:uid(),group_id:s.group_id,student_id:s.id,day,status,updated_by:'d4'});
+      }
+    }
+    data.studentNotes.push({id:'demo-note',student_id:'demo-s1',author_id:'d4',body:'Участвует в работе группы.',created_at:new Date().toISOString()});
+    saveDemo();
+  }
+  function rolloverDemoYear() {
+    const target=Number(schoolYear(localDay()).slice(0,4));data.attendanceYearRuns ||= [];
+    const starting=Math.min(target,...data.groups.filter(g=>g.academic_year).map(g=>Number(g.academic_year.slice(0,4))));
+    for(let year=starting+1;year<=target;year++){
+      if(data.attendanceYearRuns.includes(year))continue;
+      const oldYear=`${year-1}/${year}`,nextYear=`${year}/${year+1}`;
+      for(const g of data.groups.filter(x=>x.active&&x.academic_year===oldYear)){
+        const course=Number(g.name[0]);if(course<1||course>3)continue;
+        if(course<3){const name=`${course+1}${g.name.slice(1)}`;
+          let next=data.groups.find(x=>x.name===name&&x.academic_year===nextYear);
+          if(!next){next={id:uid(),name,course:course+1,academic_year:nextYear,active:true,previous_group_id:g.id};data.groups.push(next);}
+          for(const s of data.students.filter(x=>x.group_id===g.id&&!x.removed_at)){
+            if(data.students.some(x=>x.origin_student_id===s.id))continue;
+            const copy={id:uid(),group_id:next.id,full_name:s.full_name,excluded:s.excluded,removed_at:null,origin_student_id:s.id,created_at:new Date().toISOString()};data.students.push(copy);
+            for(const note of data.studentNotes.filter(x=>x.student_id===s.id))data.studentNotes.push({...note,id:uid(),student_id:copy.id,origin_note_id:note.id});
+          }
+          for(const c of data.groupCurators.filter(x=>x.group_id===g.id))if(!data.groupCurators.some(x=>x.group_id===next.id&&x.user_id===c.user_id))data.groupCurators.push({group_id:next.id,user_id:c.user_id});
+        }
+        g.active=false;
+      }
+      data.attendanceYearRuns.push(year);
+    }
+    saveDemo();
+  }
+  function saveDemo() { if (demo && data.profiles) localStorage.setItem('fshk-demo', JSON.stringify({ ...data, analyticsRows: undefined })); }
+  const attendanceStore=()=>demo?{students:data.students||[],marks:data.attendanceMarks||[],holidays:data.attendanceHolidays||[],notes:data.studentNotes||[],summary:attendanceDemoSummary()}:state.attData||{students:[],marks:[],holidays:[],notes:[],summary:[]};
+  const visibleAttendanceGroups=()=> (data.groups||[]).filter(g=>g.academic_year===state.attYear && (canAttendAnalyze()||myCuratorGroups().has(g.id)));
+  function selectAttendanceGroup() {
+    const groups=visibleAttendanceGroups();
+    if(!groups.some(g=>g.id===state.attGroup))state.attGroup=groups.find(g=>g.active)?.id||groups[0]?.id||null;
+    if(!inYear(state.attMonth+'-01',state.attYear))state.attMonth=yearBounds(state.attYear)[0];
+    if(!state.attDay.startsWith(state.attMonth))state.attDay=state.attMonth+'-01';
+  }
+  function attendanceDemoSummary() {
+    const groups=new Map();
+    for(const m of data.attendanceMarks||[]) {
+      const s=(data.students||[]).find(x=>x.id===m.student_id);
+      if(!s||s.excluded||(s.removed_at&&m.day>s.removed_at.slice(0,10))||(data.attendanceHolidays||[]).some(h=>h.group_id===m.group_id&&h.day===m.day))continue;
+      const key=`${m.group_id}:${m.day.slice(0,7)}`;
+      if(!groups.has(key))groups.set(key,{group_id:m.group_id,month:m.day.slice(0,7),present:0,absent:0,sick:0,left_early:0});
+      groups.get(key)[m.status]++;
+    }
+    return [...groups.values()];
+  }
+  async function ensureSchoolYear() {
+    if(demo||state.attYearChecked||!['director','administration'].includes(me()?.role))return;
+    state.attYearChecked=true;
+    const result=await rpc('ensure_academic_year',{}).catch(()=>null);
+    if(result&&(result.promoted||result.graduated))await loadData();
+  }
+  async function loadAttendanceData() {
+    if(!canAttend())return;
+    selectAttendanceGroup();
+    if(demo)return;
+    const groups=visibleAttendanceGroups(),ids=groups.map(g=>g.id);
+    if(!ids.length){state.attData={students:[],marks:[],holidays:[],notes:[],summary:[]};return;}
+    const groupFilter=`in.(${ids.join(',')})`,month=state.attMonth;
+    const [students,marks,holidays,summary]=await Promise.all([
+      listPages('students',`select=*&group_id=${groupFilter}&order=full_name.asc,id.asc`),
+      listPages('attendance_marks',`select=*&group_id=${groupFilter}&day=gte.${month}-01&day=lt.${shiftMonth(month,1)}-01&order=day.asc,id.asc`),
+      listPages('attendance_holidays',`select=*&group_id=${groupFilter}&day=gte.${month}-01&day=lt.${shiftMonth(month,1)}-01&order=day.asc,group_id.asc`),
+      rpc('attendance_year_summary',{p_year:state.attYear})
+    ]);
+    const studentIds=students.map(s=>s.id),notes=[];
+    for(let i=0;i<studentIds.length;i+=70)notes.push(...await listPages('student_notes',`select=*&student_id=in.(${studentIds.slice(i,i+70).join(',')})&order=created_at.desc,id.asc`));
+    state.attData={students,marks,holidays,notes,summary};
+  }
+  function metricRows() { return demo ? (data.assignments || []).map(a => { const t = task(a.task_id); return t && { task_id: t.id, creator_id: t.creator_id, user_id: a.user_id, status: a.status, due_at: t.due_at, created_at: t.created_at, approved_at: a.approved_at, state: t.state }; }).filter(Boolean) : data.analyticsRows || []; }
+
+  function calculations() {
+    const start = state.period === 'month' ? new Date(Date.now() - 30 * 86400000) : state.period === 'year' ? new Date(new Date().getFullYear(), 0, 1) : new Date(0);
+    const rows = metricRows().filter(r => r.state !== 'cancelled' && r.state !== 'deleted' && new Date(r.created_at) >= start);
+    const approved = rows.filter(r => r.status === 'approved').length;
+    const submitted = rows.filter(r => r.status === 'submitted').length;
+    const overdue = rows.filter(r => ['assigned','revision'].includes(r.status) && r.state === 'active' && new Date(r.due_at) < Date.now()).length;
+    const pct = rows.length ? Math.round(100 * approved / rows.length) : 0;
+    const people = (data.profiles || []).filter(p => p.active && p.role !== 'director').map(p => {
+      const own = rows.filter(r => r.user_id === p.id);
+      const done = own.filter(r => r.status === 'approved').length;
+      const late = own.filter(r => ['assigned','revision'].includes(r.status) && r.state === 'active' && new Date(r.due_at) < Date.now()).length;
+      const score = own.length ? Math.round(100 * done / own.length) : 0;
+      const zone = !own.length ? 'none' : late >= 2 || score < 50 ? 'red' : late || score < 80 ? 'orange' : 'green';
+      return { ...p, total: own.length, done, late, score, zone };
+    });
+    return { rows, approved, submitted, overdue, pct, people, green: people.filter(p => p.zone === 'green').length, orange: people.filter(p => p.zone === 'orange').length, red: people.filter(p => p.zone === 'red').length };
+  }
+  function lineGraph(series, points, x, y) {
+    return series.filter(s => s.visible).map(s => {
+      const valid = points.map((p, i) => ({ value: p[s.key], index: i })).filter(p => p.value !== null);
+      if (!valid.length) return '';
+      return `<path d="M ${valid.map(p => `${x(p.index)} ${y(p.value)}`).join(' L ')}" fill="none" stroke="${s.color}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>${valid.map(p => `<circle cx="${x(p.index)}" cy="${y(p.value)}" r="4.5" fill="#edf1f4" stroke="${s.color}" stroke-width="2.6"><title>${esc(s.label)}: ${p.value}% · ${esc(points[p.index].label)}</title></circle>`).join('')}`;
+    }).join('');
+  }
+  function chartControls(series, group, interactive) {
+    return `<div class="chart-controls">${series.map(s => interactive ? `<label class="chart-toggle" style="--series:${s.color}"><input type="checkbox" data-chart-group="${group}" data-chart-key="${s.key}" ${s.visible ? 'checked' : ''}><span></span>${s.label}</label>` : s.visible ? `<span class="chart-toggle" style="--series:${s.color}"><span></span>${s.label}</span>` : '').join('')}</div>`;
+  }
+  function trendChart(rows, interactive = true) {
+    if (!rows.length) return `<div class="empty">График появится после первого поручения.</div>`;
+    const today = new Date();
+    const months = Array.from({ length: 8 }, (_, i) => new Date(today.getFullYear(), today.getMonth() - 7 + i, 1));
+    const points = months.map(m => {
+      const end = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+      const available = rows.filter(r => new Date(r.created_at) < end);
+      if (!available.length) return { label: m.toLocaleString('ru-RU', { month: 'short' }), done: null, onTime: null, overdue: null };
+      const accepted = available.filter(r => r.approved_at && new Date(r.approved_at) < end);
+      const onTime = accepted.filter(r => new Date(r.approved_at) <= new Date(r.due_at));
+      const overdue = available.filter(r => new Date(r.due_at) < end && (!r.approved_at || new Date(r.approved_at) >= end));
+      const pct = count => Math.round(count * 100 / available.length);
+      return { label: m.toLocaleString('ru-RU', { month: 'short' }), done: pct(accepted.length), onTime: pct(onTime.length), overdue: pct(overdue.length) };
+    });
+    const series = [['done','Принято','#28517f'],['onTime','Принято в срок','#176b61'],['overdue','Просрочено','#a8434a']].map(([key,label,color]) => ({ key,label,color,visible:state.chartLines[key] }));
+    const x = i => 57 + i * (715 / 7), y = p => 202 - p * 1.55;
+    return `<div class="chart-wrap"><svg viewBox="0 0 830 255" role="img" aria-label="Линейный график исполнения поручений по месяцам">
+      ${[0,25,50,75,100].map(p => `<line x1="57" y1="${y(p)}" x2="772" y2="${y(p)}" stroke="#bac7d1"/><text x="45" y="${y(p)+5}" fill="#40556b" font-size="13" text-anchor="end">${p}%</text>`).join('')}
+      ${points.map((p,i) => `<text x="${x(i)}" y="230" fill="#40556b" font-size="13" text-anchor="middle">${esc(p.label)}</text>`).join('')}
+      ${lineGraph(series, points, x, y)}</svg></div>${chartControls(series,'trend',interactive)}<p class="chart-help">Доля от назначений, созданных к концу каждого месяца. Нажмите на названия линий, чтобы сравнить показатели.</p>`;
+  }
+  function assignmentChart(rows) {
+    const all = [...new Map(rows.map(r => [r.task_id, task(r.task_id)]).filter(([,t]) => t).map(([id,t]) => [id,t])).values()]
+      .sort((a,b) => new Date(a.due_at)-new Date(b.due_at));
+    if (!all.length) return `<div class="empty">График появится после первого назначения.</div>`;
+    const pageSize = 12, pages = Math.ceil(all.length/pageSize);
+    state.chartPage = Math.max(0,Math.min(state.chartPage,pages-1));
+    const current = all.slice(state.chartPage*pageSize,(state.chartPage+1)*pageSize);
+    const points = current.map(t => {
+      const assigned = rows.filter(r => r.task_id === t.id), total = assigned.length || 1;
+      return { id:t.id, label:t.title,
+        approved:Math.round(100*assigned.filter(r=>r.status==='approved').length/total),
+        late:Math.round(100*assigned.filter(r=>['assigned','revision'].includes(r.status)&&new Date(r.due_at)<Date.now()).length/total),
+        review:Math.round(100*assigned.filter(r=>r.status==='submitted').length/total), total };
+    });
+    const series = [['approved','Принято','#176b61'],['late','Просрочено','#a8434a'],['review','На проверке','#28517f']].map(([key,label,color]) => ({key,label,color,visible:state.taskChartLines[key]}));
+    const focus=series.find(s=>s.visible)||{key:'approved',color:'#607080'};
+    const x=i=>65+i*(points.length===1?0:705/(points.length-1)), y=p=>198-p*1.5;
+    return `${chartControls(series,'assignment',true)}<div class="chart-wrap assignment-chart"><svg viewBox="0 0 830 270" role="img" aria-label="Исполнение каждого поручения; нажмите на точку, чтобы увидеть автора и исполнителей">
+      ${[0,25,50,75,100].map(p=>`<line x1="65" y1="${y(p)}" x2="770" y2="${y(p)}" stroke="#bac7d1"/><text x="52" y="${y(p)+5}" fill="#40556b" font-size="13" text-anchor="end">${p}%</text>`).join('')}
+      ${lineGraph(series,points,x,y)}
+      ${points.map((p,i)=>`<g class="chart-point" data-action="chart-task" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.label)}: принято ${p.approved}%, просрочено ${p.late}%; открыть подробности"><rect x="${x(i)-21}" y="31" width="42" height="181" fill="transparent"/><circle cx="${x(i)}" cy="${y(p[focus.key])}" r="7" fill="#edf1f4" stroke="${focus.color}" stroke-width="3"><title>${esc(p.label)} · принято ${p.approved}% · автор ${esc(profile(task(p.id).creator_id).full_name)}</title></circle><text x="${x(i)}" y="231" text-anchor="middle" fill="#334b63" font-size="13">${state.chartPage*pageSize+i+1}</text></g>`).join('')}</svg></div>
+      <div class="chart-task-list">${points.map((p,i)=>`<button type="button" class="chart-task-link" data-action="chart-task" data-id="${esc(p.id)}"><span class="chart-task-index">${state.chartPage*pageSize+i+1}</span><span>${esc(p.label)}</span><b>${p.approved}% принято · ${p.late}% просрочено</b></button>`).join('')}</div>
+      <div class="chart-pagination"><span>${state.chartPage*pageSize+1}–${Math.min(all.length,(state.chartPage+1)*pageSize)} из ${all.length} поручений</span><div><button class="button small" data-action="chart-page" data-step="-1" ${state.chartPage===0?'disabled':''}>← Раньше</button><button class="button small" data-action="chart-page" data-step="1" ${state.chartPage>=pages-1?'disabled':''}>Дальше →</button></div></div><p class="chart-help">Номер на графике соответствует поручению в списке. Нажмите на точку или название, чтобы увидеть автора и исполнителей.</p>`;
+  }
+  function recentActions() {
+    const events = (data.events || []).slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5);
+    if (!events.length) return `<div class="empty">Действий пока нет.</div>`;
+    return events.map(e => `<div class="timeline-row"><div class="timeline-icon">${ico(e.kind === 'approved' ? 'check' : e.kind === 'revision' ? 'alert' : 'tasks', 17)}</div><div class="timeline-body"><b>${esc(profile(e.actor_id).full_name)}</b><small>${esc({ created: 'создал(а) поручение', submitted: 'отправил(а) результат', approved: 'принял(а) результат', revision: 'вернул(а) на доработку', edited: 'изменил(а) поручение', document_saved:'сохранил(а) общий документ', state: 'изменил(а) статус' }[e.kind] || e.kind)} · ${esc(task(e.task_id)?.title || 'Поручение')}</small></div><span class="time">${fmtTime(e.created_at)}</span></div>`).join('');
+  }
+  function rankRows(calc, limit = 5) {
+    const sorted = calc.people.filter(p => p.total).sort((a, b) => b.score - a.score || b.done - a.done).slice(0, limit);
+    return sorted.length ? sorted.map((p, i) => `<div class="rank-item"><span class="place">${i + 1}</span><span class="name" title="${esc(p.full_name)}">${esc(p.full_name)}</span><div class="rank-track"><span style="width:${p.score}%"></span></div><strong>${p.score}%</strong></div>`).join('') : `<div class="empty">Рейтинг появится после поручений.</div>`;
+  }
+  function attentionRows(calc) {
+    const rows = calc.rows.filter(r => r.status !== 'approved' && r.state === 'active')
+      .sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 5);
+    return rows.length ? rows.map(r => `<div class="attention-row"><b>${esc(task(r.task_id)?.title || 'Поручение')}</b><span class="pill ${new Date(r.due_at) < Date.now() ? 'red' : 'orange'}">${fmt(r.due_at)}</span><span class="owner">${esc(profile(r.user_id).full_name)}</span></div>`).join('') : `<div class="empty">Срочных поручений нет.</div>`;
+  }
+  function statCard(label, number, note, iconName, tone) { return `<div class="card stat ${tone}"><div class="iconbox">${ico(iconName, 23)}</div><div><span class="number">${number}</span><span class="label">${label}</span></div><div class="foot">${esc(note)}</div></div>`; }
+
+  function dashboard() {
+    if (!canAnalyze()) {
+      const mine = (data.assignments || []).filter(a => a.user_id === me().id && task(a.task_id)?.state === 'active');
+      return `<div class="page-title"><div><h2>Мои поручения</h2><p>Что нужно выполнить и что уже отправлено</p></div><button class="button primary" data-nav="tasks">Открыть поручения ${ico('tasks', 15)}</button></div>
+      <div class="stats-grid">${statCard('К выполнению', mine.filter(a => a.status === 'assigned').length, 'Ожидают вашего результата', 'tasks', 'blue')}${statCard('На проверке', mine.filter(a => a.status === 'submitted').length, 'Результат отправлен', 'clock', 'cyan')}${statCard('На доработке', mine.filter(a => a.status === 'revision').length, 'Есть замечания', 'alert', 'red')}${statCard('Принято', mine.filter(a => a.status === 'approved').length, 'Завершённые поручения', 'check', 'teal')}</div>
+      <div class="page-title"><h2>Ближайшие сроки</h2></div><div class="card card-pad">${taskTable(mine.map(a => task(a.task_id)).filter(Boolean).sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 8))}</div>`;
+    }
+    const c = calculations();
+    const reviewCount = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active').length;
+    return `<div class="stats-grid">${statCard('Принято результатов', c.approved, 'По всем поручениям', 'check', 'teal')}${statCard('Ждут моей проверки', reviewCount, 'Откройте вкладку «На проверке»', 'review', 'blue')}${statCard('Просрочено', c.overdue, 'Нуждаются во внимании', 'alert', 'red')}${statCard('Исполнение', c.pct + '%', 'Принято от числа назначений', 'chart', 'cyan')}</div>
+      <div class="two-col"><div class="card card-pad"><div class="card-head"><h3>Динамика исполнения поручений</h3><span class="sub">Последние 8 месяцев</span></div>${trendChart(c.rows)}</div>
+      <div class="card card-pad"><div class="card-head"><h3>Последние действия</h3><button class="button ghost small" data-nav="tasks">Все поручения →</button></div><div class="timeline">${recentActions()}</div></div></div>
+      <div class="card card-pad" style="margin-bottom:15px"><div class="card-head"><h3>График от всех назначений</h3><button class="button ghost small" data-nav="review">На проверку →</button></div>${assignmentChart(c.rows)}</div>
+      <div class="lower-grid"><div class="card card-pad"><div class="card-head"><h3>Рейтинг сотрудников</h3><button class="button ghost small" data-nav="analytics">Все сотрудники →</button></div>${rankRows(c)}</div>
+      <div class="card card-pad"><div class="card-head"><h3>${ico('alert', 19)} Требуют внимания</h3><button class="button ghost small" data-nav="tasks">Открыть →</button></div>${attentionRows(c)}</div></div>`;
+  }
+  function taskTable(items) {
+    if (!items.length) return `<div class="empty"><div class="iconbox">${ico('tasks', 24)}</div>Поручений пока нет.</div>`;
+    return `<div class="table-wrap"><table class="table"><thead><tr><th>Поручение</th><th>Срок</th><th>Статус</th><th>Автор</th><th>Исполнителей</th></tr></thead><tbody>${items.map(t => {
+      const own = myAssignment(t.id); const all = taskAssignments(t.id);
+      const label = own ? statusBadge(own) : `<span class="pill blue">${all.filter(a => a.status === 'approved').length}/${all.length} принято</span>`;
+      return `<tr><td class="clickable" data-action="task-detail" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${fmt(t.created_at)} · ${esc(t.description.slice(0, 65))}</small></td><td>${dueBadge(t)}</td><td>${label} ${stateBadge(t)}</td><td>${esc(profile(t.creator_id).full_name)}</td><td>${all.length}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+  }
+  function tasksView() {
+    const filters = [['all', 'Все'], ['mine', 'Мне'], ['created', 'Созданные'], ['review', 'На проверке']];
+    let items = activeTasks();
+    if (state.taskFilter === 'mine') items = items.filter(t => !!myAssignment(t.id));
+    if (state.taskFilter === 'created') items = items.filter(t => t.creator_id === me().id);
+    if (state.taskFilter === 'review') items = items.filter(t => (t.creator_id === me().id || isDirector()) && taskAssignments(t.id).some(a => a.status === 'submitted'));
+    const q = state.search.trim().toLowerCase(); if (q) items = items.filter(t => t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q));
+    const basis = state.monthBasis === 'created_at' ? 'created_at' : 'due_at';
+    const months = [...new Set(items.map(t => monthKey(t[basis])))].sort().reverse();
+    if (state.monthFilter) items = items.filter(t => monthKey(t[basis]) === state.monthFilter);
+    items = items.slice().sort((a, b) => {
+      if (state.taskSort === 'created_desc') return new Date(b.created_at) - new Date(a.created_at);
+      if (state.taskSort === 'created_asc') return new Date(a.created_at) - new Date(b.created_at);
+      if (state.taskSort === 'due_desc') return new Date(b.due_at) - new Date(a.due_at);
+      if (state.taskSort === 'title') return a.title.localeCompare(b.title, 'ru');
+      return new Date(a.due_at) - new Date(b.due_at);
+    });
+    const grouped = new Map();
+    for (const t of items) { const key = monthKey(t[basis]); if (!grouped.has(key)) grouped.set(key, []); grouped.get(key).push(t); }
+    const monthOrder = [...grouped.keys()].sort((a, b) => state.taskSort === 'due_asc' && basis === 'due_at' ? a.localeCompare(b) : b.localeCompare(a));
+    const contents = state.groupByMonth && items.length ? monthOrder.map(key => {
+      const foldKey = `${basis}:${key}`; const folded = state.collapsedMonths.includes(foldKey);
+      return `<section class="card month-section"><button class="month-heading" type="button" data-action="month-toggle" data-month="${foldKey}" aria-expanded="${!folded}"><span class="month-heading-main">${ico('calendar', 18)} ${esc(monthName(key))} <span class="month-count">${grouped.get(key).length}</span></span><span class="month-chevron" aria-hidden="true">${folded ? '▸' : '▾'}</span></button>${folded ? '' : `<div class="month-body">${taskTable(grouped.get(key))}</div>`}</section>`;
+    }).join('') : `<div class="card card-pad">${taskTable(items)}</div>`;
+    return `<div class="page-title"><div><h2>Поручения</h2><p>Задачи, сроки, результаты и проверка</p></div>${canManage() ? `<button class="button primary" data-action="create-task">${ico('plus', 16)} Новое поручение</button>` : ''}</div>
+      <div class="toolbar"><input id="task-search" class="search" placeholder="Поиск по названию или описанию" value="${esc(state.search)}" aria-label="Поиск поручений">
+      ${filters.filter(([key]) => canManage() || ['all', 'mine'].includes(key)).map(([key, label]) => `<button class="glass-tab ${state.taskFilter === key ? 'selected' : ''}" data-filter="${key}">${label}</button>`).join('')}</div>
+      <div class="task-order-bar"><label>Сортировка <select class="filter" id="task-sort"><option value="due_asc" ${state.taskSort === 'due_asc' ? 'selected' : ''}>Ближайший срок</option><option value="due_desc" ${state.taskSort === 'due_desc' ? 'selected' : ''}>Поздний срок</option><option value="created_desc" ${state.taskSort === 'created_desc' ? 'selected' : ''}>Сначала новые</option><option value="created_asc" ${state.taskSort === 'created_asc' ? 'selected' : ''}>Сначала старые</option><option value="title" ${state.taskSort === 'title' ? 'selected' : ''}>По названию</option></select></label>
+      <label>Группировать <select class="filter" id="month-basis"><option value="due_at" ${basis === 'due_at' ? 'selected' : ''}>По месяцу срока</option><option value="created_at" ${basis === 'created_at' ? 'selected' : ''}>По месяцу создания</option></select></label>
+      <label>Месяц <select class="filter" id="task-month-filter"><option value="">Все месяцы</option>${months.map(key => `<option value="${key}" ${state.monthFilter === key ? 'selected' : ''}>${esc(monthName(key))}</option>`).join('')}</select></label>
+      <button type="button" class="button small" data-action="toggle-month-groups" aria-pressed="${state.groupByMonth}">${state.groupByMonth ? 'Показать одним списком' : 'Разложить по месяцам'}</button></div>
+      ${contents}`;
+  }
+  function reviewQueue() {
+    const pending = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active')
+      .sort((a,b) => new Date(b.submitted_at || b.updated_at)-new Date(a.submitted_at || a.updated_at));
+    return `<div class="page-title"><div><h2>На проверке</h2><p>Результаты сотрудников, ожидающие вашего решения</p></div><span class="pill orange">Ожидают: ${pending.length}</span></div>
+      ${pending.length ? `<div class="review-grid">${pending.map(a => { const t=task(a.task_id), p=profile(a.user_id), files=(data.attachments||[]).filter(f=>f.context==='submission'&&f.assignment_id===a.id); return `<article class="card review-card"><div class="review-card-head"><span class="avatar">${esc(initials(p.full_name))}</span><div><b>${esc(p.full_name)}</b><small>${esc(p.position||roles[p.role]||'Сотрудник')}</small></div><span class="pill orange">На проверке</span></div><h3>${esc(t.title)}</h3><p>${esc(a.submission_note|| (files.length?'Результат приложен файлами или голосовым.':'Без комментария'))}</p><div class="review-meta">Автор: ${esc(profile(t.creator_id).full_name)} · Срок: ${fmt(t.due_at)} · Отправлено: ${fmtTime(a.submitted_at||a.updated_at)}</div><div class="review-files">${files.length?`Материалов: ${files.length}`:'Текстовый результат'}</div><div class="review-actions"><button class="button small" data-action="task-detail" data-id="${esc(t.id)}">Поручение</button><button class="button primary" data-action="review-open" data-id="${esc(a.id)}">Проверить →</button></div></article>`; }).join('')}</div>` : `<div class="card card-pad empty">Сейчас нет результатов, ожидающих проверки.</div>`}`;
+  }
+  function chartInspect(t) {
+    const rows = taskAssignments(t.id);
+    return modalFrame('Поручение на графике', `Срок: ${fmt(t.due_at)} · назначений: ${rows.length}`,
+      `<div class="detail-block"><h4>${esc(t.title)}</h4><p>Поручил(а): ${esc(profile(t.creator_id).full_name)}</p><p>${esc(t.description || '')}</p></div>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Исполнитель</th><th>Статус</th><th>Проверено</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${esc(profile(a.user_id).full_name)}</td><td>${statusBadge(a)}</td><td>${a.approved_at ? fmtTime(a.approved_at) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <div class="modal-actions"><button class="button primary" data-action="task-detail" data-id="${esc(t.id)}">Открыть поручение →</button></div>`, true);
+  }
+  function analyticsView() {
+    const c = calculations();
+    const zoneBlock = (zone, title, members) => `<div class="card card-pad"><div class="card-head"><h3><span class="pill ${zone}">${title}</span></h3><b>${members.length}</b></div>${members.length ? members.sort((a, b) => b.late - a.late || a.score - b.score).map(p => `<div class="person-line" style="display:flex;justify-content:space-between;border-bottom:1px solid #edf1fa;padding:9px 0;font-size:11px"><b>${esc(p.full_name)}</b><span>${p.done}/${p.total} · ${p.score}% ${p.late ? `· просрочено ${p.late}` : ''}</span></div>`).join('') : `<p class="muted" style="font-size:12px">Нет сотрудников в этой зоне.</p>`}</div>`;
+    return `<div class="page-title"><div><h2>Аналитика исполнения</h2><p>Показатели считаются по реальным назначениям, без демонстрационных значений</p></div>${isDirector() ? `<button class="button" data-nav="reports">${ico('download', 15)} Отчёты</button>` : ''}</div>
+      <div class="stats-grid">${statCard('Назначений', c.rows.length, 'На всех сотрудников', 'tasks', 'blue')}${statCard('Принято', c.approved, 'Подтверждено проверяющим', 'check', 'teal')}${statCard('Просрочено', c.overdue, 'По текущему сроку', 'alert', 'red')}${statCard('Исполнение', c.pct + '%', 'От всех назначений', 'chart', 'cyan')}</div>
+      <div class="card card-pad" style="margin-bottom:15px"><div class="card-head"><h3>График от всех назначений</h3></div>${assignmentChart(c.rows)}</div>
+      <div class="card card-pad" style="margin-top:13px"><div class="card-head"><h3>Динамика по месяцам</h3><span class="sub">Синяя линия — доля принятых результатов</span></div>${trendChart(c.rows)}</div>
+      <div class="zones"><div class="zone-card"><strong>${c.green}</strong><span>Зелёная зона</span></div><div class="zone-card orange"><strong>${c.orange}</strong><span>Оранжевая зона</span></div><div class="zone-card red"><strong>${c.red}</strong><span>Красная зона</span></div></div>
+      <div class="grid-2" style="margin-top:12px">${zoneBlock('green', 'Зелёная зона', c.people.filter(p => p.zone === 'green'))}${zoneBlock('orange', 'Оранжевая зона', c.people.filter(p => p.zone === 'orange'))}${zoneBlock('red', 'Красная зона', c.people.filter(p => p.zone === 'red'))}<div class="card card-pad"><div class="card-head"><h3>Топ сотрудников</h3></div>${rankRows(c, 10)}</div></div>
+      <p class="quiet">Правило зон: зелёная — исполнено ≥80% и нет просрочек; оранжевая — 50–79% или одна просрочка; красная — &lt;50% или от двух просрочек. Без назначений сотрудник не оценивается.</p>`;
+  }
+  function peopleView() {
+    const people = (data.profiles || []).filter(p => p.active || isDirector());
+    return `<div class="page-title"><div><h2>Сотрудники</h2><p>${people.filter(p => p.active).length} активных аккаунтов · роли и кураторство</p></div><div class="title-actions">${isDirector() ? `<button class="button" data-action="import-open">${ico('folder', 15)} Импорт списка</button><button class="button primary" data-action="new-user">${ico('plus', 15)} Создать аккаунт</button>` : ''}</div></div>
+      <div class="card card-pad"><div class="table-wrap"><table class="table"><thead><tr><th>ФИО</th><th>Должность</th><th>Роль</th><th>Куратор</th><th>Группы</th><th>Действия</th></tr></thead><tbody>${people.map(p => {
+      const groupNames = (data.groupCurators || []).filter(c => c.user_id === p.id).map(c => data.groups.find(g => g.id === c.group_id)?.name).filter(Boolean);
+      return `<tr><td><strong>${esc(p.full_name)}</strong><small>${isDirector() ? esc(p.login) : ''}${!p.active ? ' · отключён' : ''}</small></td><td>${esc(p.position || '—')}</td><td><span class="pill ${p.role === 'director' ? 'violet' : 'blue'}">${esc(roles[p.role])}</span></td><td>${p.is_curator ? `<span class="pill green">Да</span>` : '—'}</td><td>${esc(groupNames.join(', ') || '—')}</td><td><div class="title-actions"><button class="button small" data-action="direct-chat" data-id="${esc(p.id)}" ${p.id === me().id ? 'disabled' : ''}>${ico('chat', 14)} Написать</button>${isDirector() ? `<button class="button small" data-action="edit-user" data-id="${esc(p.id)}">Изменить</button>` : ''}</div></td></tr>`;
+    }).join('')}</tbody></table></div></div>`;
+  }
+  function groupsView() {
+    const groups = data.groups || [];
+    return `<div class="page-title"><div><h2>Учебные группы</h2><p>Кураторы, учебный год и переход на следующий курс</p></div>${isDirector() ? `<button class="button primary" data-action="new-group">${ico('plus', 15)} Добавить группу</button>` : ''}</div>
+      <div class="card card-pad"><div class="table-wrap"><table class="table"><thead><tr><th>Группа</th><th>Учебный год</th><th>Курс</th><th>Кураторы</th><th></th></tr></thead><tbody>${groups.slice().sort((a,b)=>b.academic_year.localeCompare(a.academic_year)||a.name.localeCompare(b.name,'ru')).map(g => `<tr><td><strong>${esc(g.name)}</strong>${!g.active?'<small>Архив</small>':''}</td><td>${esc(g.academic_year || '—')}</td><td>${esc(g.course || '—')}</td><td>${esc((data.groupCurators || []).filter(c => c.group_id === g.id).map(c => profile(c.user_id).full_name).join(', ') || 'Не назначены')}</td><td><div class="title-actions">${canAttend() ? `<button class="button small" data-action="att-open-group" data-id="${esc(g.id)}">Ведомость</button>`:''}${['director','administration'].includes(me()?.role)&&g.active?`<button class="button small" data-action="assign-curator-open" data-id="${esc(g.id)}">Кураторы</button>`:''}${isDirector()&&g.active?`<button class="button small" data-action="edit-group" data-id="${esc(g.id)}">Изменить</button>`:''}</div></td></tr>`).join('')}</tbody></table>${!groups.length ? `<div class="empty">Групп пока нет. Загрузите закрытый CSV в разделе «Посещаемость».</div>` : ''}</div></div>
+      <p class="quiet" style="margin-top:12px">1 сентября группы 1-го и 2-го курсов получают новое название и копию списка студентов с кураторами; 3-й курс уходит в архив. Предыдущие ведомости остаются доступны по учебному году.</p>`;
+  }
+  const attLabels={present:'Есть',absent:'Нет',sick:'Больничный',left_early:'Ушёл с занятий'};
+  const attCodes={present:'П',absent:'Н',sick:'Б',left_early:'У',holiday:'В'};
+  const attCounts=rows=>{const c={present:0,absent:0,sick:0,left_early:0};rows.forEach(r=>{if(c[r.status]!==undefined)c[r.status]++;});const total=Object.values(c).reduce((a,b)=>a+b,0);return {...c,total,visited:c.present+c.left_early,pct:total?Math.round((c.present+c.left_early)*100/total):null};};
+  const attFromSummary=rows=>{const c={present:0,absent:0,sick:0,left_early:0};rows.forEach(r=>Object.keys(c).forEach(k=>{c[k]+=Number(r[k])||0;}));const total=Object.values(c).reduce((a,b)=>a+b,0);return {...c,total,visited:c.present+c.left_early,pct:total?Math.round((c.present+c.left_early)*100/total):null};};
+  const eligibleStudents=(groupId)=>attendanceStore().students.filter(s=>s.group_id===groupId&&!s.excluded&&!s.removed_at).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
+  const attendanceHoliday=(groupId,day)=>attendanceStore().holidays.some(h=>h.group_id===groupId&&h.day===day);
+  const attendanceMark=(studentId,day)=>attendanceStore().marks.find(m=>m.student_id===studentId&&m.day===day);
+  function attendanceMonthMarks(groupId=null) {
+    const store=attendanceStore(),eligible=new Set(store.students.filter(s=>!s.excluded).map(s=>s.id));
+    return store.marks.filter(m=>(!groupId||m.group_id===groupId)&&m.day.startsWith(state.attMonth)
+      &&eligible.has(m.student_id)&&!attendanceHoliday(m.group_id,m.day)
+      &&(!store.students.find(s=>s.id===m.student_id)?.removed_at||m.day<=store.students.find(s=>s.id===m.student_id).removed_at.slice(0,10)));
+  }
+  function attendanceCalendar(groupId) {
+    const days=daysInMonth(state.attMonth),prefix=(new Date(`${state.attMonth}-01T12:00:00Z`).getUTCDay()+6)%7;
+    return `<div class="att-calendar"><div class="att-weekdays">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>`<span>${x}</span>`).join('')}</div><div class="att-days">${'<span></span>'.repeat(prefix)}${Array.from({length:days},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,holiday=attendanceHoliday(groupId,day),marks=attendanceMonthMarks(groupId).filter(m=>m.day===day),metrics=attCounts(marks),allowed=inYear(day,state.attYear);return `<button type="button" class="att-date ${holiday?'holiday':''} ${state.attDay===day?'chosen':''} ${day===localDay()?'today':''}" data-action="att-day" data-day="${day}" ${allowed?'':'disabled'} aria-label="${fmt(day+'T12:00:00Z')}${holiday?' — выходной':metrics.total?` — посещение ${metrics.pct}%`:' — отметок нет'}"><strong>${i+1}</strong><small>${holiday?'Выходной':metrics.total?`${metrics.pct}%`:'—'}</small></button>`;}).join('')}</div></div>`;
+  }
+  function attendanceView() {
+    selectAttendanceGroup(); const groups=visibleAttendanceGroups(),g=groups.find(x=>x.id===state.attGroup),store=attendanceStore();
+    const editable=!!g?.active&&canEditAttendance(g.id),holiday=g&&attendanceHoliday(g.id,state.attDay),today=localDay();
+    const students=g?eligibleStudents(g.id):[],marks=students.map(s=>attendanceMark(s.id,state.attDay)).filter(Boolean),count=attCounts(marks);
+    const hidden=g?store.students.filter(s=>s.group_id===g.id&&(s.excluded||s.removed_at)):[];
+    const years=[...new Set([schoolYear(today),...(data.groups||[]).map(x=>x.academic_year).filter(Boolean)])].sort().reverse();
+    return `<div class="page-title"><div><h2>Посещаемость</h2><p>Ежедневная ведомость · отметка одним нажатием · архив по месяцам</p></div><div class="title-actions">${g?`<button class="button" data-action="att-export" data-kind="roster">Скачать ведомость CSV</button>`:''}${['director','administration'].includes(me()?.role)?`<button class="button" data-action="att-import-open">Загрузить список</button>`:''}${g&&editable?`<button class="button primary" data-action="att-student-open">+ Студент</button>`:''}</div></div>
+      <div class="att-selectors card card-pad"><label>Учебный год<select id="att-year" class="filter">${years.map(y=>`<option value="${esc(y)}" ${state.attYear===y?'selected':''}>${esc(y)}</option>`).join('')}</select></label><label>Группа<select id="att-group" class="filter">${groups.map(x=>`<option value="${esc(x.id)}" ${x.id===g?.id?'selected':''}>${esc(x.name)}${x.active?'':' · архив'}</option>`).join('')}</select></label><label>Месяц<input id="att-month" class="filter" type="month" min="${yearBounds(state.attYear)[0]}" max="${yearBounds(state.attYear)[1]}" value="${state.attMonth}"></label><div class="att-month-buttons"><button class="button small" data-action="att-month-step" data-step="-1" ${state.attMonth<=yearBounds(state.attYear)[0]?'disabled':''}>←</button><button class="button small" data-action="att-month-step" data-step="1" ${state.attMonth>=yearBounds(state.attYear)[1]?'disabled':''}>→</button></div></div>
+      ${!g?`<div class="card card-pad empty">В этом учебном году нет доступных групп. Директор или администрация могут импортировать список «Группа;ФИО».</div>`:`<div class="att-main"><div class="card card-pad"><div class="card-head"><h3>${esc(monthName(state.attMonth))}</h3>${editable?`<button class="button small" data-action="att-holidays-open">Серые дни · выходные</button>`:''}</div>${attendanceCalendar(g.id)}<div class="att-month-summary"><span>Отметок: ${attendanceMonthMarks(g.id).length}</span><span>Посещение: <b>${attCounts(attendanceMonthMarks(g.id)).pct??'—'}%</b></span><span>Ушли с занятий: ${attendanceMonthMarks(g.id).filter(m=>m.status==='left_early').length}</span></div></div>
+      <div class="card card-pad"><div class="card-head"><h3>${fmt(state.attDay+'T12:00:00Z')} · ${esc(g.name)}</h3><span class="pill ${holiday?'blue':count.total===students.length&&students.length?'green':'orange'}">${holiday?'Выходной':`${count.total}/${students.length} отмечено`}</span></div>
+      <div class="att-legend"><span class="att-tag present">● Есть</span><span class="att-tag absent">● Нет</span><span class="att-tag sick">● Больничный</span><span class="att-tag left_early">↗ Пришёл, ушёл</span><span class="att-tag holiday">■ Выходной</span></div>
+      ${holiday?`<div class="att-holiday-message">Этот день отмечен серым как выходной. Отметки этого дня не учитываются в аналитике.</div>`:''}
+      ${editable&&!holiday&&state.attDay<=today?`<button class="button small att-bulk" data-action="att-bulk-present" data-id="${esc(g.id)}">Неотмеченных → «Есть»</button>`:''}
+      <div class="att-roster">${students.map((s,i)=>{const mark=attendanceMark(s.id,state.attDay),note=store.notes.find(n=>n.student_id===s.id);return `<div class="att-student ${mark?.status||''}"><div class="att-student-head"><span class="att-number">${i+1}</span><div><b>${esc(s.full_name)}</b>${note?`<small>Примечание: ${esc(note.body.slice(0,95))}${note.body.length>95?'…':''}</small>`:''}</div><button class="att-icon" data-action="att-notes-open" data-id="${esc(s.id)}" title="Примечания">✎</button>${editable?`<button class="att-icon" data-action="att-student-open" data-id="${esc(s.id)}" title="Изменить студента">⋯</button>`:''}</div><div class="att-status-buttons">${Object.entries(attLabels).map(([status,label])=>`<button class="att-status ${status} ${mark?.status===status?'active':''}" data-action="att-mark" data-id="${esc(s.id)}" data-status="${status}" ${editable&&!holiday&&state.attDay<=today?'':'disabled'} aria-pressed="${mark?.status===status}">${label}</button>`).join('')}${mark&&editable&&!holiday&&state.attDay<=today?`<button class="att-clear" data-action="att-mark" data-id="${esc(s.id)}" data-status="" title="Снять отметку">×</button>`:''}</div></div>`;}).join('')||'<div class="empty">Добавьте студентов или выберите другую группу.</div>'}</div>
+      ${hidden.length?`<details class="att-hidden"><summary>Скрыты из ведомости: ${hidden.length}</summary><p class="quiet">Эти студенты не входят в расчёт посещаемости. Удалённые записи сохраняются для истории.</p>${hidden.map(s=>`<div><span>${esc(s.full_name)} · ${s.removed_at?'Удалён':'Не посещает занятия'}</span>${editable?`<button class="button small" data-action="att-student-open" data-id="${esc(s.id)}">Изменить / восстановить</button>`:''}</div>`).join('')}</details>`:''}</div></div>`}`;
+  }
+  function attendanceLineChart(points,labels) {
+    const series=[['visited','Посещение','#176b61'],['absent','Не пришли','#a8434a'],['sick','Больничный','#966321'],['left_early','Ушли с занятий','#4c578d']];
+    const x=i=>54+i*(points.length>1?716/(points.length-1):0),y=n=>190-n*1.5;
+    return `<div class="att-chart-wrap"><svg viewBox="0 0 830 235" role="img" aria-label="Линейный график посещаемости">${[0,25,50,75,100].map(v=>`<line x1="54" y1="${y(v)}" x2="770" y2="${y(v)}" stroke="#b7c5ce"/><text x="44" y="${y(v)+4}" text-anchor="end" fill="#344b62" font-size="12">${v}%</text>`).join('')}${points.map((p,i)=>i%Math.max(1,Math.ceil(points.length/8))===0||i===points.length-1?`<text x="${x(i)}" y="215" text-anchor="middle" fill="#344b62" font-size="12">${esc(labels[i])}</text>`:'').join('')}${series.filter(([key])=>state.attLines[key]).map(([key,label,color])=>{const valid=points.map((p,i)=>({v:p[key],i})).filter(o=>o.v!==null);return valid.length?`<path d="${valid.map((o,j)=>`${j?'L':'M'}${x(o.i)} ${y(o.v)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>${valid.map(o=>`<circle cx="${x(o.i)}" cy="${y(o.v)}" r="4" fill="#edf1f4" stroke="${color}" stroke-width="2"><title>${label}: ${o.v}% · ${esc(labels[o.i])}</title></circle>`).join('')}`:'';}).join('')}</svg></div><div class="att-line-controls">${series.map(([key,label,color])=>`<label style="--att-color:${color}"><input type="checkbox" data-att-line="${key}" ${state.attLines[key]?'checked':''}><span></span>${label}</label>`).join('')}</div>`;
+  }
+  function attendanceAnalyticsView() {
+    const groups=visibleAttendanceGroups(),store=attendanceStore();
+    const focus=state.attAnalyticsGroup,groupId=focus==='all'?null:focus;
+    const marks=attendanceMonthMarks(groupId),all=attCounts(marks),dayMarks=marks.filter(m=>m.day===state.attDay);
+    const expected=groups.filter(g=>(!groupId||g.id===groupId)&&!attendanceHoliday(g.id,state.attDay)).reduce((n,g)=>n+eligibleStudents(g.id).length,0);
+    const studentsById=new Map(store.students.map(s=>[s.id,s]));
+    const ranking=groups.map(g=>({g,...attCounts(attendanceMonthMarks(g.id))})).sort((a,b)=>(b.pct??-1)-(a.pct??-1)||a.g.name.localeCompare(b.g.name,'ru'));
+    const [first,last]=yearBounds(state.attYear),months=Array.from({length:12},(_,i)=>shiftMonth(first,i));
+    const trend=months.map(month=>{const c=attFromSummary(store.summary.filter(r=>r.month===month&&(groupId===null||r.group_id===groupId)));return {visited:c.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
+    const daily=Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,c=attCounts(marks.filter(m=>m.day===day));return {visited:c.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
+    const exceptions=marks.filter(m=>['absent','sick','left_early'].includes(m.status))
+      .filter(m=>state.attStatusFilter==='all'||m.status===state.attStatusFilter)
+      .filter(m=>(studentsById.get(m.student_id)?.full_name||'').toLowerCase().includes(state.attQuery.toLowerCase()))
+      .sort((a,b)=>b.day.localeCompare(a.day)||(studentsById.get(a.student_id)?.full_name||'').localeCompare(studentsById.get(b.student_id)?.full_name||'','ru'));
+    return `<div class="page-title"><div><h2>Аналитика посещаемости</h2><p>По группам, студентам и дням · отдельно видны ушедшие с занятий</p></div><div class="title-actions"><button class="button" data-action="att-export" data-kind="analytics">Аналитика CSV</button><button class="button" data-action="att-presentation-open">Создать презентацию</button></div></div>
+      <div class="att-selectors card card-pad"><label>Учебный год<select class="filter" id="att-year">${[...new Set([schoolYear(localDay()),...(data.groups||[]).map(g=>g.academic_year).filter(Boolean)])].sort().reverse().map(y=>`<option value="${esc(y)}" ${y===state.attYear?'selected':''}>${esc(y)}</option>`).join('')}</select></label><label>Месяц<input id="att-month" class="filter" type="month" min="${first}" max="${last}" value="${state.attMonth}"></label><label>День для проверки заполнения<input id="att-day-select" class="filter" type="date" min="${state.attMonth}-01" max="${state.attMonth}-${daysInMonth(state.attMonth)}" value="${state.attDay}"></label><label>Группа<select id="att-analytics-group" class="filter"><option value="all">Все группы</option>${groups.map(g=>`<option value="${esc(g.id)}" ${focus===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label></div>
+      <div class="att-metrics"><div class="att-metric"><strong>${all.pct??'—'}${all.pct===null?'':'%'}</strong><span>Посещение · из отмеченных</span></div><div class="att-metric"><strong>${all.visited}</strong><span>Есть, включая ушедших</span></div><div class="att-metric danger"><strong>${all.absent}</strong><span>Не пришли</span></div><div class="att-metric amber"><strong>${all.sick}</strong><span>Больничный</span></div><div class="att-metric violet"><strong>${all.left_early}</strong><span>Пришли и ушли</span></div><div class="att-metric"><strong>${dayMarks.length}/${expected}</strong><span>Заполнено за ${esc(state.attDay.slice(8))}.${esc(state.attDay.slice(5,7))}</span></div></div>
+      <p class="quiet">Проценты считаются только по сделанным отметкам учебных дней. Неотмеченные студенты показываются в ведомости как «—»; выходные и исключённые из списка студенты не учитываются.</p>
+      <div class="att-analytics-grid"><section class="card card-pad"><div class="card-head"><h3>Динамика по месяцам · ${esc(state.attYear)}</h3></div>${attendanceLineChart(trend,months.map(k=>monthName(k).split(' ')[0]))}</section><section class="card card-pad"><div class="card-head"><h3>Дни месяца · ${esc(monthName(state.attMonth))}</h3></div>${attendanceLineChart(daily,daily.map((_,i)=>String(i+1)))}</section></div>
+      <div class="att-analytics-grid"><section class="card card-pad"><div class="card-head"><h3>Группы по посещаемости</h3><button class="button small" data-action="att-export" data-kind="roster">Ведомость CSV</button></div><div class="att-ranking">${ranking.map((r,i)=>`<button data-action="att-open-group" data-id="${esc(r.g.id)}" class="att-rank"><span>${i+1}. <b>${esc(r.g.name)}</b></span><span class="att-track"><i style="width:${r.pct??0}%"></i></span><strong>${r.pct??'—'}${r.pct===null?'':'%'}</strong><small>${r.visited}/${r.total} отметок${r.left_early?` · ушли: ${r.left_early}`:''}</small></button>`).join('')||'<div class="empty">Нет групп за выбранный год.</div>'}</div></section>
+      <section class="card card-pad"><div class="card-head"><h3>По фамилии и дню</h3><button class="button small" data-action="att-export" data-kind="exceptions">Скачать список CSV</button></div><div class="att-exception-filters"><input id="att-query" class="search" placeholder="Найти студента" value="${esc(state.attQuery)}"><select class="filter" id="att-status-filter"><option value="all">Все отклонения</option>${['absent','sick','left_early'].map(x=>`<option value="${x}" ${state.attStatusFilter===x?'selected':''}>${attLabels[x]}</option>`).join('')}</select></div><div class="att-exceptions">${exceptions.slice(0,150).map(m=>`<div><span class="att-tag ${m.status}">${attLabels[m.status]}</span><b>${esc(studentsById.get(m.student_id)?.full_name||'Студент')}</b><span>${esc(data.groups.find(g=>g.id===m.group_id)?.name||'')} · ${fmt(m.day+'T12:00:00Z')}</span></div>`).join('')||'<div class="empty">Записей по фильтру нет.</div>'}</div>${exceptions.length>150?`<p class="quiet">Показаны первые 150 записей из ${exceptions.length}; все доступны в CSV.</p>`:''}</section></div>`;
+  }
+  function reportsView() {
+    const c = calculations();
+    return `<div class="page-title"><div><h2>Отчёты и презентации</h2><p>Скачать показатели и представить результаты на методическом собрании</p></div></div>
+    <div class="report-preview"><div class="report-tile"><strong>${c.rows.length}</strong><span>Назначений в отчёте</span></div><div class="report-tile"><strong>${c.approved}</strong><span>Принято результатов</span></div><div class="report-tile"><strong>${c.pct}%</strong><span>Доля исполнения</span></div></div>
+    <div class="grid-2" style="margin-top:13px"><div class="card card-pad"><div class="card-head"><h3>Скачать данные</h3></div><p class="muted" style="font-size:12px">Таблицы с поручениями, исполнителями и рейтингом для Excel.</p><div class="title-actions" style="justify-content:flex-start"><button class="button" data-action="export-assignments">${ico('download', 15)} Поручения CSV</button><button class="button" data-action="export-rating">${ico('download', 15)} Рейтинг CSV</button><button class="button" data-action="export-metrics">${ico('download', 15)} Показатели CSV</button><button class="button" data-action="export-chart">${ico('chart', 15)} Диаграмма SVG</button></div></div>
+    <div class="card card-pad"><div class="card-head"><h3>Презентация для собрания</h3></div><p class="muted" style="font-size:12px">Выберите слайды. Откроется презентация с листанием клавишами, её можно сохранить в PDF через печать.</p>
+    <div class="checkboxes">${[['summary', 'Общие показатели'], ['trend', 'Динамика'], ['zones', 'Зоны внимания'], ['rating', 'Рейтинг'], ['deadlines', 'Ближайшие сроки']].map(([id, label]) => `<label class="checkchip"><input form="presentation-form" type="checkbox" name="sections" value="${id}" checked> ${label}</label>`).join('')}</div>
+    <form id="presentation-form"><button class="button primary" type="submit" style="margin-top:14px">${ico('reports', 15)} Создать презентацию</button></form></div></div>`;
+  }
+  function settingsView() {
+    const roleSettings = data.settings?.analytics_roles || [];
+    return `<div class="page-title"><div><h2>Настройки платформы</h2><p>Доступ к аналитике и получение заданий директором</p></div></div>
+    <div class="grid-2"><div class="card card-pad"><div class="card-head"><h3>Статистика для сотрудников</h3></div><p class="muted" style="font-size:12px">По умолчанию её видят директор, администрация и рабочий персонал.</p><form id="settings-analytics"><div class="checkboxes">${[['teacher', 'Преподаватели'], ['master', 'Мастера'], ['curator', 'Кураторы']].map(([v, label]) => `<label class="checkchip"><input type="checkbox" name="stats" value="${v}" ${roleSettings.includes(v) ? 'checked' : ''}> ${label}</label>`).join('')}</div><button class="button primary" style="margin-top:15px">Сохранить доступ</button></form></div>
+    <div class="card card-pad"><div class="card-head"><h3>Задания для директора</h3></div><p class="muted" style="font-size:12px">При выключенной настройке сотрудники не смогут назначить директору поручение.</p><label class="checkchip"><input id="allow-director" type="checkbox" ${data.settings?.allow_director_assignments ? 'checked' : ''}> Получать поручения от сотрудников</label></div></div>
+    <div class="card card-pad" style="margin-top:13px"><div class="card-head"><h3>Управление сотрудниками</h3></div><p class="muted" style="font-size:12px">Создание аккаунтов, выбор роли, назначение куратором и учебных групп.</p><div class="title-actions" style="justify-content:flex-start"><button class="button" data-nav="people">Сотрудники →</button><button class="button" data-nav="groups">Учебные группы →</button></div></div>`;
+  }
+  function profileView() {
+    const p = data.privateProfile || {};
+    return `<div class="page-title"><div><h2>Мой профиль</h2><p>Контакты и сведения для восстановления. Их видите вы и директор.</p></div></div>
+      <div class="card card-pad" style="max-width:720px"><div style="display:flex;gap:13px;align-items:center;margin-bottom:20px"><span class="avatar" style="width:52px;height:52px;font-size:17px">${esc(initials(me().full_name))}</span><div><strong>${esc(me().full_name)}</strong><div class="quiet">${esc(me().login)} · ${esc(roles[me().role])}${me().is_curator ? ' · Куратор' : ''}</div></div></div>
+      <form id="profile-form"><div class="grid-2"><div class="field"><label>Должность</label><input name="position" value="${esc(me().position)}" maxlength="180"></div><div class="field"><label>Дата рождения</label><input name="birthday" type="date" value="${esc(p.birthday || '')}"></div>
+      <div class="field"><label>Адрес проживания</label><input name="address" value="${esc(p.address || '')}" maxlength="400"></div><div class="field"><label>Телефон</label><input name="phone" value="${esc(p.phone || '')}" maxlength="90"></div></div>
+      <div class="field"><label>Резервная электронная почта</label><input name="recovery_email" type="email" value="${esc(p.recovery_email || '')}" maxlength="180"><span class="hint">Для связи с директором при восстановлении доступа; автоматическую отправку писем добавим после подключения почтового сервиса.</span></div><button class="button primary">Сохранить профиль</button></form></div>`;
+  }
+  function availableConversations() {
+    return (data.conversations || []).filter(c => {
+      if (c.kind === 'direct') return (data.members || []).some(m => m.conversation_id === c.id && m.user_id === me().id);
+      return !c.target_role || canManage() || c.target_role === me().role || (c.target_role === 'curator' && me().is_curator);
+    });
+  }
+  function chatTitle(c) {
+    if (!c) return 'Выберите чат';
+    if (c.kind === 'channel') return c.title;
+    const other = (data.members || []).find(m => m.conversation_id === c.id && m.user_id !== me().id);
+    return other ? profile(other.user_id).full_name : 'Личный чат';
+  }
+  function chatAudience(c) {
+    if (!c) return [];
+    if (c.kind === 'direct') return (data.members || []).filter(m => m.conversation_id === c.id).map(m => profile(m.user_id)).filter(p => p.active);
+    return (data.profiles || []).filter(p => p.active && (!c.target_role || ['director','administration','staff'].includes(p.role) || p.role === c.target_role || (c.target_role === 'curator' && p.is_curator)));
+  }
+  const seenAt = (c, userId) => (data.reads || []).find(r => r.conversation_id === c?.id && r.user_id === userId)?.last_seen;
+  function chatReaders(c, date) {
+    return chatAudience(c).filter(p => (!date || p.id !== date.sender_id) && seenAt(c, p.id) && (!date || new Date(seenAt(c, p.id)) >= new Date(date.created_at)));
+  }
+  async function markChatRead(id = state.selectedChat) {
+    if (!id || !availableConversations().some(c => c.id === id)) return;
+    if (demo) {
+      data.reads ||= [];
+      const existing = data.reads.find(r => r.conversation_id === id && r.user_id === me().id);
+      if (existing) existing.last_seen = new Date().toISOString();
+      else data.reads.push({ conversation_id: id, user_id: me().id, last_seen: new Date().toISOString() });
+      data.notifications.filter(n => n.user_id === me().id && n.conversation_id === id).forEach(n => { n.read_at = new Date().toISOString(); });
+      saveDemo();
+    } else {
+      await rpc('mark_conversation', { p_conversation: id });
+      const existing = (data.reads || []).find(r => r.conversation_id === id && r.user_id === me().id);
+      if (existing) existing.last_seen = new Date().toISOString();
+    }
+  }
+  function chatInfo(c, message) {
+    const people = chatAudience(c).filter(p => !message || p.id !== message.sender_id);
+    return modalFrame(message ? 'Просмотры сообщения' : 'Просмотры чата', message ? `Отправлено: ${fmtTime(message.created_at)} · ${chatTitle(c)}` : chatTitle(c),
+      `<div class="reader-list">${people.map(p => { const date = seenAt(c,p.id), seen = date && (!message || new Date(date) >= new Date(message.created_at)); return `<div class="reader-row"><span class="avatar">${esc(initials(p.full_name))}</span><b>${esc(p.full_name)}</b><span class="pill ${seen?'green':'orange'}">${seen?`Просмотрено ${fmtTime(date)}`:'Пока не просмотрено'}</span></div>`; }).join('') || '<div class="empty">Других участников нет.</div>'}</div>`, true);
+  }
+  const isVoice = item => String(item?.mime_type || item?.type || '').startsWith('audio/') || /^Голосовое_/i.test(item?.file_name || item?.name || '');
+  const isOffice = item => /\.(docx|xlsx)$/i.test(item?.file_name || item?.name || '') && item?.context === 'task';
+  const voiceDuration = item => state.voiceDurations[item.id] ?? Number(String(item.file_name || '').match(/^Голосовое_(\d+)s_/i)?.[1] || 0);
+  const attachmentCanRemove = a => a.owner_id === me().id && (a.context === 'chat' || (a.context === 'submission' ? assignment(a.assignment_id)?.status !== 'approved' : a.context === 'task' ? ['active', 'paused'].includes(task(a.task_id)?.state) : assignment(a.assignment_id)?.status === 'submitted'));
+  function waveHeights(item) {
+    const saved = String(item.file_name || '').match(/^Голосовое_\d+s_([0-9a-f]{32})_/i)?.[1];
+    if (saved) return [...saved].map(ch => 5 + parseInt(ch, 16));
+    const seed = [...String(item.id)].reduce((sum, ch) => (sum * 33 + ch.charCodeAt(0)) >>> 0, 7);
+    return Array.from({ length: 32 }, (_, index) => 5 + ((seed + index * 17 + index * index * 7) % 16));
+  }
+  function voiceNote(item) {
+    const p = profile(item.owner_id), current = state.playback?.id === item.id, audio = current ? state.playback.audio : null;
+    const playing = current && !audio.paused && !audio.ended, duration = voiceDuration(item), position = current ? audio.currentTime : 0;
+    const progress = duration ? Math.min(100, Math.round(position / duration * 100)) : 0;
+    const bars = waveHeights(item).map(height => `<i style="height:${height}px"></i>`).join('');
+    return `<div class="voice-note" data-voice-player="${esc(item.id)}"><span class="voice-avatar" title="${esc(p.full_name)}" aria-label="Отправитель: ${esc(p.full_name)}">${esc(initials(p.full_name))}</span>
+      <button class="voice-play" type="button" data-action="voice-toggle" data-id="${esc(item.id)}" aria-label="${playing ? 'Пауза' : 'Воспроизвести голосовое'}">${ico(playing ? 'pause' : 'play', 19)}</button>
+      <div class="voice-content"><span class="voice-author">${esc(p.full_name)}</span><button class="voice-wave" type="button" data-action="voice-seek" data-id="${esc(item.id)}" aria-label="Перемотать голосовое по звуковой дорожке" style="--played:${progress}%"><span class="voice-bars">${bars}</span><span class="voice-bars voice-bars-played">${bars}</span></button><span class="voice-time"><span data-voice-clock>${clock(position)}</span><span data-voice-duration>${duration ? clock(duration) : '—:—'}</span></span></div>
+      ${attachmentCanRemove(item) ? `<button class="voice-remove" type="button" data-action="remove-file" data-id="${esc(item.id)}" aria-label="Удалить своё голосовое">×</button>` : ''}</div>`;
+  }
+  function fileLinks(context, id) {
+    const files = (data.attachments || []).filter(a => (context === 'task' ? a.context === 'task' && a.task_id === id : context === 'chat' ? a.context === 'chat' && a.message_id === id : a.context === context && a.assignment_id === id));
+    if (!files.length) return '';
+    const voice = files.filter(isVoice).map(voiceNote).join('');
+    const regular = files.filter(a => !isVoice(a)).map(a => `<div class="file-item ${isOffice(a)?'office-file':''}">${ico(isOffice(a)?'reports':'paperclip', 16)}<span class="file-name">${esc(a.file_name)}${isOffice(a)?`<small>Общий документ · версия ${a.office_version||1}${a.office_saved_at?` · изменено ${fmtTime(a.office_saved_at)}`:''}</small>`:''}</span>${isOffice(a)?`<button type="button" class="office-open" data-action="office-open" data-id="${esc(a.id)}">${task(a.task_id)?.state==='active'?'Открыть и редактировать':'Открыть для просмотра'}</button><button type="button" data-action="office-history" data-id="${esc(a.id)}">Версии</button>`:''}<button type="button" data-action="open-file" data-id="${esc(a.id)}">Скачать</button>${attachmentCanRemove(a) ? `<button type="button" data-action="remove-file" data-id="${esc(a.id)}" aria-label="Удалить файл">×</button>` : ''}</div>`).join('');
+    return voice + (regular ? `<div class="file-list">${regular}</div>` : '');
+  }
+  function recordingButton(target) {
+    const active = state.recorder?.state === 'recording' && state.recordingTarget === target;
+    return `<button class="button small voice-record ${target === 'chat' ? 'voice-record-compact' : ''} ${active ? 'recording' : ''}" type="button" data-action="record" data-target="${target}" aria-label="${active ? 'Остановить запись голосового' : 'Записать голосовое'}" aria-pressed="${active}" title="${active ? 'Остановить запись' : 'Записать голосовое'}"><span class="record-icon">${ico('mic', target === 'chat' ? 19 : 17)}</span><span class="record-signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="record-label">${target === 'chat' ? '' : active ? 'Остановить' : 'Записать голосовое'}</span><span class="record-clock">${active ? clock(state.recordingSeconds) : ''}</span></button>`;
+  }
+  const pendingDescription = files => files.map(f => isVoice(f) ? `Голосовое сообщение (${clock(Number(f.name.match(/^Голосовое_(\d+)s_/i)?.[1] || 0))})` : f.name).join(', ');
+  function chatUI(mini = false) {
+    const convs = availableConversations();
+    const c = convs.find(x => x.id === state.selectedChat) || convs[0];
+    const msgs = (data.messages || []).filter(m => m.conversation_id === c?.id).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    const navigation = mini ? `<div class="mini-destination"><button class="button mini-destination-button" data-action="chat-picker" aria-expanded="${state.chatPicker}">${ico('people',16)} Кому написать: ${esc(chatTitle(c))} ▾</button>
+      ${state.chatPicker ? `<div class="destination-menu ${state.chatPickerSearch.trim().length>=2?'searching':''}"><b>Группы и открытые диалоги</b><div class="destination-channels">${convs.map(v=>`<button data-action="chat-select" data-id="${esc(v.id)}" class="${v.id===c?.id?'selected':''}">${esc(chatTitle(v))}</button>`).join('')}</div><label>Найти сотрудника<input id="chat-picker-search" class="search" placeholder="ФИО, минимум 2 буквы" value="${esc(state.chatPickerSearch)}"></label><div class="destination-people">${state.chatPickerSearch.trim().length<2?'<small>Введите имя или фамилию для личного сообщения.</small>':data.profiles.filter(p=>p.active&&p.id!==me().id&&p.full_name.toLowerCase().includes(state.chatPickerSearch.trim().toLowerCase())).slice(0,8).map(p=>`<button data-action="direct-chat" data-id="${esc(p.id)}">${esc(p.full_name)}</button>`).join('')||'<small>Сотрудник не найден.</small>'}</div></div>` : ''}</div>` : `<div class="chat-list"><button class="chat-entry" data-action="chat-new">${ico('plus', 15)} <span class="title">Новый диалог</span></button>${convs.map(v => {
+      const n = (data.notifications || []).filter(x => x.user_id === me().id && x.conversation_id === v.id && !x.read_at).length;
+      return `<button class="chat-entry ${c?.id === v.id ? 'selected' : ''}" data-action="chat-select" data-id="${esc(v.id)}"><span class="bubble">${ico(v.kind === 'direct' ? 'people' : 'chat', 15)}</span><span class="title">${esc(chatTitle(v))}</span>${n ? `<span class="unread">${n}</span>` : ''}</button>`;
+    }).join('')}</div>`;
+    return `<div class="chat-layout ${mini?'chat-compact':''}">${navigation}<div class="chat-screen"><div class="chat-header"><span>${esc(chatTitle(c))}${c?.kind === 'channel' ? `<small class="quiet" style="display:block;font-weight:400">${c.target_role ? 'Групповой чат' : 'Сообщения для всех сотрудников'}</small>` : ''}</span>${c?`<button class="button small" data-action="chat-readers" data-id="${esc(c.id)}" title="Кто открывал чат">${ico('eye',15)} Просмотры</button>`:''}</div>
+      <div class="chat-messages" id="${mini ? 'mini-messages' : 'chat-messages'}">${msgs.length ? msgs.map(m => { const voiceOnly = !m.deleted_at && !m.body.trim() && (data.attachments || []).some(a => a.context === 'chat' && a.message_id === m.id && isVoice(a)); const readers=chatReaders(c,m).length; return `<div class="message ${m.sender_id === me().id ? 'mine' : ''} ${voiceOnly ? 'voice-message' : ''} ${m.deleted_at?'deleted-message':''}">${m.deleted_at?`<em>Сообщение удалено</em>`:`${voiceOnly ? '' : `<span class="sender">${esc(profile(m.sender_id).full_name)}</span>`}${m.body ? esc(m.body).replaceAll('\n', '<br>') : ''}${fileLinks('chat', m.id)}`}<div class="message-foot"><span class="when">${fmtTime(m.created_at)}${m.edited_at&&!m.deleted_at?' · изменено':''}</span><button data-action="message-readers" data-id="${esc(m.id)}" title="Кто просмотрел сообщение">${ico('eye',13)} ${readers}</button>${m.sender_id===me().id&&!m.deleted_at?`<button data-action="message-edit" data-id="${esc(m.id)}" title="Изменить сообщение">Изменить</button><button data-action="message-delete" data-id="${esc(m.id)}" title="Удалить сообщение">Удалить</button>`:''}</div></div>`; }).join('') : `<div class="empty">Напишите первое сообщение.</div>`}</div>
+      ${c ? `<form class="chat-compose" data-chat-form="${esc(c.id)}"><label class="button small" title="Прикрепить файл">${ico('paperclip', 17)}<input type="file" data-chat-files multiple></label>${recordingButton('chat')}<textarea name="body" rows="1" placeholder="Сообщение..." aria-label="Сообщение">${esc(state.chatDraft)}</textarea><button class="button primary" title="Отправить">${ico('send', 16)}</button></form><div class="voice-draft" data-chat-draft ${state.chatFiles.length ? '' : 'hidden'}>${state.chatFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.chatFiles))}` : ''}</div>` : ''}</div></div>`;
+  }
+  function chatView() { return `<div class="page-title"><div><h2>Чат колледжа</h2><p>Личные сообщения, групповые каналы, файлы и голосовые</p></div><button class="button" data-action="chat-new">${ico('plus', 15)} Личный диалог</button></div><div class="card chat-layout-wrap">${chatUI()}</div>`; }
+  function notificationPopup() {
+    const mine = (data.notifications || []).filter(n => n.user_id === me().id).slice(0, 20);
+    return `<div class="notification-pop">${mine.length ? mine.map(n => `<div class="notification-item ${n.read_at ? '' : 'unread'}" data-action="notification" data-id="${esc(n.id)}"><b>${esc(n.body)}</b><small>${fmtTime(n.created_at)}</small></div>`).join('') : `<div class="empty">Уведомлений пока нет.</div>`}</div>`;
+  }
+  function renderLogin() {
+    el.innerHTML = `<div class="login-layout"><div class="login-art"><img src="assets/logo.webp" width="105" height="105" alt="Герб Федоровского сельскохозяйственного колледжа"><h1>ФСХК<br>Мониторинг платформа</h1><p>Поручения, прозрачные результаты, аналитика и общение сотрудников в одном пространстве.</p></div><div class="login-form-wrap"><div class="card login-card"><div class="title-actions" style="justify-content:flex-end;margin-bottom:15px"><button class="button" type="button" data-action="toggle-text" aria-pressed="${state.largeText}">${state.largeText ? 'Аа · Обычный текст' : 'Аа · Крупный текст'}</button></div><h2>Вход в платформу</h2><p>Используйте логин и пароль, выданные директором.</p><form id="login-form"><div class="field"><label>Логин (электронная почта)</label><input type="email" name="email" autocomplete="username" required placeholder="login@fshk.kz"></div><div class="field"><label>Пароль</label><input type="password" name="password" autocomplete="current-password" required placeholder="••••••••••"></div><button class="button primary block">Войти →</button></form><p class="quiet" style="margin-top:20px">Если доступ не работает, обратитесь к директору для смены пароля.</p></div></div></div>`;
+  }
+  function render() {
+    document.documentElement?.classList?.toggle('large-text', state.largeText);
+    if (me() && state.modal?.type === 'office' && $('office-container')) return; // Не пересоздаём открытый редактор с несохранёнными правками.
+    if (!me()) { renderLogin(); return; }
+    if (!canAnalyze() && ['analytics', 'reports'].includes(state.view)) state.view = 'dashboard';
+    if (!canAttend() && state.view === 'attendance') state.view = 'dashboard';
+    if (!canAttendAnalyze() && state.view === 'attendance-analytics') state.view = 'dashboard';
+    if (!canManage() && state.view === 'review') state.view = 'dashboard';
+    if (!isDirector() && ['reports', 'settings'].includes(state.view)) state.view = 'dashboard';
+    const menu = [['dashboard', 'Контроль работы'], ['tasks', 'Поручения'], ['review', 'На проверке'], ['analytics', 'Аналитика'], ['attendance', 'Посещаемость'], ['attendance-analytics', 'Анализ посещаемости'], ['chat', 'Чат'], ['people', 'Сотрудники'], ['groups', 'Учебные группы'], ['reports', 'Отчёты'], ['settings', 'Настройки']]
+      .filter(([id]) => !(['analytics', 'reports'].includes(id) && !canAnalyze()) && !(id === 'review' && !canManage()) && !(id === 'attendance' && !canAttend()) && !(id === 'attendance-analytics' && !canAttendAnalyze()) && !(isDirector() === false && ['reports', 'settings'].includes(id)));
+    const pending = (data.assignments || []).filter(a => a.user_id === me().id && ['assigned', 'revision'].includes(a.status) && task(a.task_id)?.state === 'active').length;
+    const toReview = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active').length;
+    const date = fmt(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
+    const pages = { dashboard, tasks: tasksView, review: reviewQueue, analytics: analyticsView, attendance: attendanceView, 'attendance-analytics': attendanceAnalyticsView, chat: chatView, people: peopleView, groups: groupsView, reports: reportsView, settings: settingsView, profile: profileView };
+    el.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="assets/logo.webp" width="49" height="49" alt="Герб колледжа"><div><strong>ФСХК</strong><small>МОНИТОРИНГ ПЛАТФОРМА</small></div></div><nav class="nav">${menu.map(([id, label]) => `<button data-nav="${id}" class="${state.view === id ? 'active' : ''}" title="${label}">${ico(id, 19)}<span>${label}</span>${(id === 'tasks' && pending) || (id === 'review' && toReview) ? `<span class="nav-count">${id === 'review' ? toReview : pending}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><small>Текущий пользователь</small><b>${esc(me().full_name)}</b><button class="button small signout" data-action="signout">${ico('logout', 14)} Выйти</button></div></aside>
+    <main class="main"><div class="topbar"><div class="space"></div><span class="date">${date}</span><button class="top-btn" data-action="toggle-text" aria-pressed="${state.largeText}" title="Изменить размер текста">${state.largeText ? 'Аа · Обычный текст' : 'Аа · Крупный текст'}</button>${canAnalyze() ? `<select class="filter" id="period-select" aria-label="Период аналитики"><option value="year" ${state.period === 'year' ? 'selected' : ''}>Этот год</option><option value="month" ${state.period === 'month' ? 'selected' : ''}>Последние 30 дней</option><option value="all" ${state.period === 'all' ? 'selected' : ''}>Всё время</option></select>` : ''}${demo ? `<select class="filter" id="demo-role" aria-label="Демонстрационная роль">${data.profiles.filter(p => p.active).map(p => `<option value="${p.id}" ${p.id === me().id ? 'selected' : ''}>${esc(roles[p.role])}: ${esc(p.full_name)}</option>`).join('')}</select>` : ''}
+    <div class="bell-wrap"><button class="top-btn" data-action="notifications" aria-label="Уведомления">${ico('bell', 18)}</button>${unread() ? `<span class="dot">${unread()}</span>` : ''}${state.notifyOpen ? notificationPopup() : ''}</div>
+    <button class="user-pill" data-nav="profile"><span class="avatar">${esc(initials(me().full_name))}</span><span><b>${esc(me().full_name)}</b><small class="role">${esc(roles[me().role])}</small></span></button></div>
+    <div class="hero"><h1><span class="mark">▥</span> Контроль работы колледжа</h1><p>Сроки, результаты, посещаемость и динамика — вся работа на виду.</p><div class="hero-actions"><button class="glass-tab ${state.view === 'dashboard' ? 'selected' : ''}" data-nav="dashboard">${ico('dashboard', 15)} Обзор</button><button class="glass-tab ${state.view === 'tasks' ? 'selected' : ''}" data-nav="tasks">${ico('tasks', 15)} Поручения</button>${canAttend()?`<button class="glass-tab ${state.view === 'attendance' ? 'selected' : ''}" data-nav="attendance">${ico('calendar',15)} Посещаемость</button>`:''}</div></div>
+    ${demo ? `<div class="demo-banner">Демонстрация: вы видите вымышленные данные. Изменения сохраняются только в этом браузере. Для общей работы подключите Supabase по инструкции.</div>` : ''}
+    ${(pages[state.view] || dashboard)()}</main></div>${state.view !== 'chat' ? `<div class="mini-chat">${state.chatMini ? `<div class="mini-panel"><div class="mini-head">${ico('chat', 17)} Быстрый чат <button data-action="mini-chat" aria-label="Свернуть чат">−</button></div>${chatUI(true)}</div>` : `<button class="mini-launch" data-action="mini-chat" aria-label="Открыть чат">${ico('chat', 27)}</button>`}</div>` : ''}
+    ${state.modal ? renderModal() : ''}`;
+    for (const id of ['chat-messages', 'mini-messages']) { const box = $(id); if (box) box.scrollTop = box.scrollHeight; }
+    updateVoicePlayers();
+    updateRecordIndicators();
+  }
+  function modalFrame(title, subtitle, body, wide = false) { return `<div class="modal-backdrop" data-action="close-backdrop"><section class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header class="modal-head"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="close" data-action="close-modal" aria-label="Закрыть">×</button></header>${body}</section></div>`; }
+  function uploadField() { return `<div class="field"><label>Файлы, фото, видео, аудио или архивы (до 50 МБ каждый)</label><div class="file-pick"><input id="modal-files" type="file" multiple>${recordingButton('modal')}</div><span class="hint" id="pending-hint">${state.pendingFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.pendingFiles))}` : 'Прикреплять файлы необязательно.'}</span></div>`; }
+  function taskForm(t) {
+    const edit = !!t;
+    const audience = edit ? `<p class="quiet">Список получателей после отправки закреплён. Чтобы изменить его, создайте новое поручение.</p>` : `<div class="field"><label>Выберите категории</label><div class="checkboxes">${[['administration', 'Администрация'], ['staff', 'Рабочий персонал'], ['teacher', 'Преподаватели'], ['master', 'Мастера'], ['curator', 'Кураторы'], ['all', 'Всем']].map(([r, label]) => `<label class="checkchip"><input type="checkbox" name="target" value="${r}"> ${label}</label>`).join('')}</div></div>
+      <div class="field"><label>Или отметьте отдельных сотрудников</label><div style="max-height:155px;overflow:auto;border:1px solid #e4eaf6;padding:8px;border-radius:12px"><div class="checkboxes">${data.profiles.filter(p => p.active && (p.role !== 'director' || (data.settings?.allow_director_assignments && p.id !== me().id))).map(p => `<label class="checkchip"><input type="checkbox" name="recipient" value="${esc(p.id)}"> ${esc(p.full_name)}</label>`).join('')}</div></div></div>`;
+    return modalFrame(edit ? 'Редактировать поручение' : 'Новое поручение', edit ? 'Название, описание и срок будут обновлены у получателей' : 'Поручение получат выбранные сотрудники и категории',
+      `<form id="task-form" data-task-id="${esc(t?.id || '')}"><div class="field"><label>Название поручения *</label><input name="title" maxlength="180" minlength="3" required value="${esc(t?.title || '')}" placeholder="Например: подготовить отчёт"></div>
+      <div class="field"><label>Описание</label><textarea name="description" maxlength="12000" placeholder="Что нужно выполнить и в каком формате представить результат">${esc(t?.description || '')}</textarea></div>${audience}
+      <div class="grid-2"><div class="field"><label>Срок: дата и время</label><input type="datetime-local" name="due_date" value="${localInput(t?.due_at)}"></div><div class="field"><label>Или сколько дней с сегодня</label><input name="days" type="number" min="1" max="1825" placeholder="Например: 7"><span class="hint">Если заполнены оба поля, используются дни.</span></div></div>${uploadField()}<p class="quiet">Приложенный Word/Excel откроется для совместной работы в карточке поручения. Там же можно создать новый общий документ.</p>
+      <div class="modal-actions"><button type="button" class="button" data-action="close-modal">Отмена</button><button class="button primary">${edit ? 'Сохранить изменения' : 'Разослать поручение'}</button></div></form>`, true);
+  }
+  function taskDetail(t) {
+    const assigns = taskAssignments(t.id);
+    const mine = myAssignment(t.id);
+    const owner = t.creator_id === me().id || isDirector();
+    const actions = owner ? `<div class="title-actions" style="justify-content:flex-start;margin:13px 0">${['active','paused'].includes(t.state) ? `<button class="button small" data-action="edit-task" data-id="${esc(t.id)}">Редактировать</button>` : ''}${t.state === 'active' ? `<button class="button small" data-action="task-state" data-id="${esc(t.id)}" data-state="paused">Приостановить</button>` : ''}${t.state !== 'active' ? `<button class="button small" data-action="task-state" data-id="${esc(t.id)}" data-state="active">Возобновить</button>` : ''}<button class="button small danger" data-action="task-state" data-id="${esc(t.id)}" data-state="cancelled">Отменить</button><button class="button small danger" data-action="task-state" data-id="${esc(t.id)}" data-state="deleted">Удалить</button></div>` : '';
+    return modalFrame(t.title, `Автор: ${profile(t.creator_id).full_name} · создано ${fmt(t.created_at)}`, `<div class="title-actions" style="justify-content:flex-start">${dueBadge(t)} ${stateBadge(t)} <span class="pill blue">Версия ${t.revision}</span></div>
+      <div class="detail-block"><h4>Описание</h4><p>${esc(t.description || 'Без дополнительного описания')}</p>${fileLinks('task', t.id)}${owner && t.state === 'active' ? `<div class="office-create"><span>Создать общий документ:</span><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="docx">+ Word</button><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="xlsx">+ Excel</button></div>` : ''}</div>${actions}
+      ${mine ? `<div class="detail-block"><h4>Мой результат · ${statuses[mine.status]?.[0]}</h4><p>${esc(mine.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', mine.id)}${mine.feedback_note || (data.attachments || []).some(a => a.context === 'feedback' && a.assignment_id === mine.id) ? `<div class="detail-block"><h4>Комментарий проверяющего</h4>${mine.feedback_note ? `<p>${esc(mine.feedback_note)}</p>` : ''}${fileLinks('feedback', mine.id)}</div>` : ''}
+        ${t.state === 'active' && mine.status !== 'approved' ? `<button class="button primary" data-action="submit-open" data-id="${esc(mine.id)}">${mine.status === 'submitted' ? 'Исправить отправленный результат' : 'Отправить результат'}</button>` : ''}</div>` : ''}
+      ${owner ? `<div class="detail-block"><h4>Исполнители (${assigns.length})</h4><div class="mini-list">${assigns.map(a => `<div class="person-line"><b>${esc(profile(a.user_id).full_name)}</b><span style="display:flex;gap:6px;align-items:center">${statusBadge(a)}${a.status === 'submitted' ? `<button class="button small teal" data-action="review-open" data-id="${esc(a.id)}">Проверить</button>` : a.submission_note || (data.attachments || []).some(file => file.context === 'submission' && file.assignment_id === a.id) ? `<button class="button small" data-action="review-open" data-id="${esc(a.id)}">Посмотреть</button>` : ''}</span></div>`).join('')}</div></div>` : ''}
+      <div class="detail-block"><h4>История поручения</h4>${taskEvents(t.id).slice(0, 8).map(e => `<p style="margin:6px 0">${fmtTime(e.created_at)} · ${esc(profile(e.actor_id).full_name)} · ${esc({created:'создано',submitted:'отправлено',approved:'принято',revision:'на доработку',edited:'изменено',document_saved:'изменён общий документ',state:'смена статуса'}[e.kind] || e.kind)}</p>`).join('') || `<p>Записей пока нет.</p>`}</div>`, true);
+  }
+  function submitForm(a) {
+    const t = task(a.task_id);
+    const shared=(data.attachments||[]).some(item=>item.context==='task'&&item.task_id===t.id&&isOffice(item));
+    return modalFrame('Отправить результат', `${t.title} · ${fmt(t.due_at)}`, `<form id="submission-form" data-id="${esc(a.id)}"><div class="field"><label>Комментарий к выполнению</label><textarea name="note" maxlength="5000" placeholder="Опишите выполненную работу">${esc(a.submission_note || '')}</textarea><span class="hint">Добавьте комментарий, файл или укажите, что обновили общий документ.</span></div>${shared?`<label class="checkchip"><input type="checkbox" name="shared_updated" value="yes"> Общий Word/Excel заполнен, отправить его на проверку</label>`:''}${uploadField()}${fileLinks('submission', a.id)}<div class="modal-actions"><button type="button" class="button" data-action="close-modal">Закрыть</button><button class="button primary">Отправить на проверку</button></div></form>`);
+  }
+  function reviewForm(a) {
+    const p = profile(a.user_id);
+    const shared=(data.attachments||[]).some(item=>item.context==='task'&&item.task_id===a.task_id&&isOffice(item));
+    return modalFrame('Проверка результата', `${p.full_name} · ${task(a.task_id)?.title || ''}`, `<div class="detail-block"><h4>Выполнено сотрудником</h4><p>${esc(a.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', a.id)}</div>${shared?`<div class="detail-block"><h4>Общие документы поручения</h4><p class="quiet">Откройте и проверьте изменения перед принятием результата.</p>${fileLinks('task',a.task_id)}</div>`:''}
+      ${a.feedback_note || (data.attachments || []).some(file => file.context === 'feedback' && file.assignment_id === a.id) ? `<div class="detail-block"><h4>Предыдущий комментарий</h4>${a.feedback_note ? `<p>${esc(a.feedback_note)}</p>` : ''}${fileLinks('feedback', a.id)}</div>` : ''}
+      ${a.status === 'submitted' ? `<form id="review-form" data-id="${esc(a.id)}"><div class="field"><label>Комментарий для исполнителя</label><textarea name="note" maxlength="5000" placeholder="Что исправить или дополнить"></textarea><span class="hint">Для доработки укажите текст или приложите голосовое либо файл.</span></div>${uploadField()}<div class="modal-actions"><button type="button" class="button danger" data-action="review-decide" data-decision="revision">Вернуть на доработку</button><button type="button" class="button teal" data-action="review-decide" data-decision="approved">Принять результат</button></div></form>` : `<div class="pill green">${statuses[a.status]?.[0] || 'Обработано'}</div>`}`);
+  }
+  function userForm(p) {
+    return modalFrame(p ? 'Редактировать сотрудника' : 'Создать учётную запись', p ? 'Роль, должность, кураторство и прикреплённые группы' : 'Достаточно ФИО, логина и нового пароля; роль нужна для доступа',
+      `<form id="user-form" data-id="${esc(p?.id || '')}"><div class="grid-2"><div class="field"><label>ФИО *</label><input name="full_name" minlength="3" maxlength="180" required value="${esc(p?.full_name || '')}"></div><div class="field"><label>Логин (почта) *</label><input name="login" type="email" required value="${esc(p?.login || '')}"></div></div>
+      <div class="grid-2"><div class="field"><label>Роль *</label><select name="role" required>${p ? '' : '<option value="" selected disabled>Выберите роль</option>'}${Object.entries(roles).map(([key, label]) => `<option value="${key}" ${p?.role === key ? 'selected' : ''}>${label}</option>`).join('')}</select></div><div class="field"><label>Должность (можно заполнить позже)</label><input name="position" maxlength="180" value="${esc(p?.position || '')}"></div></div>
+      ${p ? '' : `<div class="field"><label>Пароль (от 10 символов)</label><input name="password" type="text" autocomplete="off" minlength="10" placeholder="Оставьте пустым для генерации надёжного пароля"><span class="hint">После создания пароль показывается директору один раз.</span></div>`}
+      <label class="checkchip"><input name="curator" type="checkbox" ${p?.is_curator ? 'checked' : ''}> Назначить куратором</label>
+      ${p ? `<div class="field" style="margin-top:15px"><label>Закреплённые учебные группы</label><div class="checkboxes">${(data.groups || []).map(g => `<label class="checkchip"><input type="checkbox" name="user_groups" value="${esc(g.id)}" ${(data.groupCurators || []).some(c => c.user_id === p.id && c.group_id === g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || `<span class="quiet">Сначала добавьте группы в разделе «Учебные группы».</span>`}</div></div>
+      <div class="modal-actions" style="justify-content:space-between"><button type="button" class="button ${p.active ? 'danger' : 'teal'}" data-action="user-active" data-id="${esc(p.id)}" data-active="${p.active ? 'false' : 'true'}">${p.active ? 'Отключить доступ' : 'Включить доступ'}</button><button type="button" class="button" data-action="reset-password" data-id="${esc(p.id)}">Новый пароль</button><button class="button primary">Сохранить</button></div>` : `<div class="modal-actions"><button type="button" class="button" data-action="close-modal">Отмена</button><button class="button primary">Создать аккаунт</button></div>`}</form>`);
+  }
+  function groupForm(g) {
+    return modalFrame(g ? 'Редактировать группу' : 'Новая учебная группа', 'С 1 сентября название 1П-21 перейдёт в 2П-21, затем в 3П-21', `<form id="group-form" data-id="${esc(g?.id || '')}"><div class="field"><label>Название группы *</label><input name="name" value="${esc(g?.name || '')}" required maxlength="80" placeholder="Например, 1П-21"></div><div class="grid-2"><div class="field"><label>Учебный год</label><input name="academic_year" value="${esc(g?.academic_year || schoolYear(localDay()))}" required pattern="[0-9]{4}/[0-9]{4}"></div><div class="field"><label>Курс</label><input name="course" type="number" min="1" max="3" value="${esc(g?.course || '')}" placeholder="Из первой цифры"></div></div><div class="modal-actions">${g ? `<button type="button" class="button danger" data-action="delete-group" data-id="${esc(g.id)}">Удалить / в архив</button>` : ''}<button class="button primary">Сохранить группу</button></div></form>`);
+  }
+  function attendanceStudentForm(s) {
+    const g=data.groups.find(x=>x.id===(s?.group_id||state.attGroup));
+    return modalFrame(s?'Карточка студента':'Добавить студента',`${g?.name||''} · ${state.attYear}`,`<form id="att-student-form" data-id="${esc(s?.id||'')}"><div class="field"><label>Фамилия, имя, отчество *</label><input name="full_name" required minlength="3" maxlength="180" value="${esc(s?.full_name||'')}" placeholder="Введите ФИО"></div><label class="checkchip"><input type="checkbox" name="excluded" ${s?.excluded?'checked':''}> Взрослый студент, не посещает занятия — скрыть из ведомости и аналитики</label><p class="quiet">Дата рождения и адрес здесь не хранятся. Удалённого студента можно восстановить из скрытого списка.</p><div class="modal-actions">${s&&!s.removed_at?`<button type="button" class="button danger" data-action="att-student-remove" data-id="${esc(s.id)}">Удалить из списка</button>`:''}<button class="button primary">${s?.removed_at?'Восстановить и сохранить':'Сохранить'}</button></div></form>`);
+  }
+  function attendanceNotesForm(s) {
+    const notes=attendanceStore().notes.filter(n=>n.student_id===s.id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    return modalFrame('Примечания о студенте',`${s.full_name} · ${data.groups.find(g=>g.id===s.group_id)?.name||''}`,`<div class="att-notes-list">${notes.map(n=>`<div class="att-note"><b>${esc(profile(n.author_id).full_name)}</b><small>${fmtTime(n.created_at)}</small><p>${esc(n.body)}</p></div>`).join('')||'<div class="empty">Примечаний пока нет.</div>'}</div>${canEditAttendance(s.group_id)?`<form id="att-note-form" data-id="${esc(s.id)}"><div class="field"><label>Новое примечание</label><textarea name="body" maxlength="1500" required placeholder="Запишите важное наблюдение"></textarea></div><div class="modal-actions"><button class="button primary">Добавить примечание</button></div></form>`:''}`);
+  }
+  function attendanceHolidaysForm(g) {
+    const set=new Set(state.attHolidayDays);
+    return modalFrame('Выходные дни',`${g.name} · ${monthName(state.attMonth)} · выберите любые числа`, `<form id="att-holidays-form"><p class="quiet">Серые дни не попадают в аналитику. Снимите галочку, чтобы вернуть учебный день. Уже внесённые отметки сохранятся и снова будут учтены.</p><div class="att-holiday-grid">${Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`;return `<label class="att-holiday-check"><input type="checkbox" name="holiday" value="${day}" ${set.has(day)?'checked':''}>${i+1}</label>`;}).join('')}</div><div class="modal-actions"><button class="button primary">Сохранить выходные</button></div></form>`);
+  }
+  function attendanceImportForm() {
+    const rows=state.attImportRows||[],counts=new Map(); rows.forEach(r=>counts.set(r.group,(counts.get(r.group)||0)+1));
+    return modalFrame('Загрузить список студентов','Только группы и ФИО · личные данные остаются в исходном Excel',`<div class="field"><label>Закрытый CSV с колонками «Группа» и «ФИО»</label><input id="att-import-file" type="file" accept=".csv,text/csv"><span class="hint">Не загружайте исходный Excel с датами рождения и адресами. Подготовленный файл содержит только разрешённые колонки.</span></div>${rows.length?`<div class="att-import-preview"><p><b>${rows.length} студентов · ${counts.size} групп</b> · учебный год ${esc(schoolYear(localDay()))}</p><div>${[...counts].map(([name,n])=>`<span class="pill blue">${esc(name)} · ${n}</span>`).join('')}</div><small>Пример: ${rows.slice(0,3).map(r=>`${esc(r.group)} — ${esc(r.name)}`).join('; ')}</small></div><div class="modal-actions"><button class="button primary" data-action="att-import-run">Импортировать ${rows.length}</button></div>`:''}`,true);
+  }
+  function attendanceCuratorsForm(g) {
+    const assigned=(data.groupCurators||[]).filter(c=>c.group_id===g.id);
+    return modalFrame('Кураторы группы',`${g.name} · ${g.academic_year}`,`<div class="att-assigned">${assigned.map(c=>`<div><span>${esc(profile(c.user_id).full_name)}</span><button class="button small danger" data-action="att-assign-remove" data-id="${esc(g.id)}" data-user="${esc(c.user_id)}">Открепить</button></div>`).join('')||'<p class="quiet">Кураторы пока не назначены.</p>'}</div><div class="field"><label>Выберите сотрудника</label><select id="att-curator-person">${(data.profiles||[]).filter(p=>p.active&&!assigned.some(c=>c.user_id===p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} · ${esc(roles[p.role])}</option>`).join('')}</select></div><div class="modal-actions"><button class="button primary" data-action="att-assign-save" data-id="${esc(g.id)}" ${assigned.length===(data.profiles||[]).filter(p=>p.active).length?'disabled':''}>Назначить куратором</button></div>`);
+  }
+  function attendancePresentationForm() {
+    return modalFrame('Презентация посещаемости',`${monthName(state.attMonth)} · ${state.attYear}`,`<p class="quiet">Выберите страницы. Самостоятельный HTML-файл откроется без подключения к платформе; для PDF используйте печать из браузера.</p><form id="att-presentation-form"><div class="checkboxes">${[['summary','Общие показатели'],['groups','Рейтинг групп'],['trend','Динамика за учебный год'],['left','Ушедшие с занятий по фамилии'],['exceptions','Отсутствующие по фамилии']].map(([key,label])=>`<label class="checkchip"><input type="checkbox" name="section" value="${key}" checked> ${label}</label>`).join('')}</div><div class="modal-actions"><button class="button primary">Скачать презентацию</button></div></form>`);
+  }
+  function importForm() {
+    const rows = state.importRows;
+    const ready = rows?.filter(r => r.role && r.role !== 'director' && !data.profiles.some(p => p.login === r.login)).length || 0;
+    const blank = rows?.filter(r => !r.role).length || 0;
+    return modalFrame('Импорт списка сотрудников', 'Загрузите закрытый CSV; строки без роли остаются без аккаунта до ручного выбора', `<div class="field"><label>CSV с колонками ФИО, Логин, Роль, Должность, Куратор</label><input type="file" id="import-csv" accept=".csv,text/csv"><span class="hint">Исходный Excel с датами рождения, адресами, телефонами и старыми паролями сюда не загружайте.</span></div>
+      ${rows ? `<p class="quiet">Всего ${rows.length}; готовы к созданию ${ready}; без роли ${blank}. Аккаунты с уже существующими логинами пропускаются.</p><div class="import-scroll table-wrap"><table class="table"><thead><tr><th>ФИО / логин</th><th>Роль</th><th>Статус</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td><strong>${esc(r.name)}</strong><small>${esc(r.login)}</small></td><td><select class="filter" data-import-role="${i}"><option value="">Выберите роль</option>${Object.entries(roles).map(([key, label]) => `<option value="${key}" ${r.role === key ? 'selected' : ''}>${label}</option>`).join('')}</select></td><td>${data.profiles.some(p => p.login === r.login) ? `<span class="pill green">Уже есть</span>` : r.role ? `<span class="pill blue">Готово</span>` : `<span class="pill orange">Без роли</span>`}</td></tr>`).join('')}</tbody></table></div><div class="modal-actions"><button class="button primary" data-action="import-run" ${ready ? '' : 'disabled'}>Создать готовые аккаунты (${ready})</button></div>` : ''}`, true);
+  }
+  function chatNewForm() { return modalFrame('Новый личный диалог', 'Выберите сотрудника, которому хотите написать', `<div class="field"><label>Сотрудник</label><select id="chat-person">${data.profiles.filter(p => p.active && p.id !== me().id).map(p => `<option value="${esc(p.id)}">${esc(p.full_name)} · ${esc(roles[p.role])}</option>`).join('')}</select></div><div class="modal-actions"><button class="button primary" data-action="chat-new-start">Открыть диалог</button></div>`); }
+  function messageEditForm(m) {
+    return modalFrame('Редактировать сообщение', 'Вложения сохранятся; исправится только текст',
+      `<form id="message-edit-form" data-id="${esc(m.id)}"><div class="field"><label>Сообщение</label><textarea name="body" maxlength="8000" rows="5" placeholder="Текст сообщения">${esc(m.body)}</textarea></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Отмена</button><button class="button primary">Сохранить изменения</button></div></form>`);
+  }
+  function officeDemoForm(item) {
+    const draft = state.officeDraft, t=task(item.task_id), editable=t?.state==='active';
+    if (!draft) return '';
+    const word = draft.kind === 'word';
+    const sheet = word ? null : draft.sheets[draft.sheet || 0];
+    const content = word ? `<div class="office-word">${draft.paragraphs.map((text,i)=>`<label><span>Абзац ${i+1}</span><textarea data-office-paragraph="${i}" ${editable?'':'readonly'}>${esc(text)}</textarea></label>`).join('')}${editable?`<button class="button small" data-action="office-add-paragraph">${ico('plus',15)} Добавить абзац</button>`:''}</div>`
+      : `<div class="office-sheet-controls"><label>Лист <select id="office-sheet-select">${draft.sheets.map((s,i)=>`<option value="${i}" ${i===(draft.sheet||0)?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>${editable?`<button class="button small" data-action="office-add-row">+ Строка</button><button class="button small" data-action="office-add-column">+ Столбец</button>`:''}</div><div class="office-grid-wrap"><table class="office-grid"><thead><tr><th></th>${Array.from({length:sheet.cols},(_,c)=>`<th>${window.FSHKOfficeLite.column(c+1)}</th>`).join('')}</tr></thead><tbody>${Array.from({length:sheet.rows},(_,r)=>`<tr><th>${r+1}</th>${Array.from({length:sheet.cols},(_,c)=>{const ref=window.FSHKOfficeLite.column(c+1)+(r+1);return `<td><input data-office-cell="${ref}" value="${esc(sheet.cells[ref]||'')}" ${editable?'':'readonly'} aria-label="Ячейка ${ref}"></td>`;}).join('')}</tr>`).join('')}</tbody></table></div>`;
+    return `<div class="modal-backdrop office-backdrop"><section class="office-modal" role="dialog" aria-modal="true" aria-label="Редактор ${esc(item.file_name)}"><header class="office-top"><div><h2>${esc(item.file_name)}</h2><p>Демо-редактор ${word?'Word':'Excel'} · версия ${item.office_version||1} · ${editable?'Можно сохранять изменения':'Только просмотр'}</p></div><button class="button" data-action="office-close">Закрыть</button></header><div class="office-notice">Демо редактирует текст абзацев и значения ячеек внутри настоящего файла.${draft.hidden||draft.sheets?.some(s=>s.hidden)?' Часть большого документа не показана и останется без изменений.':''} Для полного оформления и одновременной работы нескольких сотрудников подключите ONLYOFFICE.</div><div class="office-canvas">${content}</div><footer class="office-bottom"><button class="button" data-action="office-history" data-id="${esc(item.id)}">История версий</button><button class="button" data-action="open-file" data-id="${esc(item.id)}">Скачать текущий файл</button>${editable?`<button class="button primary" data-action="office-demo-save">Сохранить в поручении</button>`:''}</footer></section></div>`;
+  }
+  function officeHistory(item) {
+    const list=(data.officeRevisions||[]).filter(r=>r.attachment_id===item.id).sort((a,b)=>b.version-a.version);
+    const rows=list.length?list:[{version:item.office_version||1,editor_id:item.owner_id,saved_at:item.office_saved_at||item.created_at}];
+    return modalFrame('История документа',item.file_name,`<div class="reader-list">${rows.map(r=>`<div class="reader-row"><span class="pill blue">Версия ${r.version}</span><b>${esc(profile(r.editor_id).full_name)}</b><span>${fmtTime(r.saved_at)}</span><button class="button small" data-action="office-version-download" data-id="${esc(item.id)}" data-version="${r.version}">Скачать</button></div>`).join('')}</div><div class="modal-actions"><button class="button primary" data-action="office-open" data-id="${esc(item.id)}">Открыть текущую версию</button></div>`,true);
+  }
+  function renderModal() {
+    const m = state.modal;
+    if (m.type === 'office-demo') { const item=(data.attachments||[]).find(a=>a.id===m.id); return item?officeDemoForm(item):''; }
+    if (m.type === 'office') return `<div class="modal-backdrop office-backdrop"><section class="office-modal" role="dialog" aria-modal="true" aria-label="Редактор документа"><header class="office-top"><div><h2>${esc(m.name)}</h2><p>${m.editable?'Совместное редактирование Word/Excel · сохранение в поручении':'Просмотр документа'} · версия ${m.version}</p></div><button class="button" data-action="office-close">Закрыть редактор</button></header><div id="office-container" class="office-container" aria-label="Редактор документа"></div></section></div>`;
+    if (m.type === 'office-history') { const item=(data.attachments||[]).find(a=>a.id===m.id); return item?officeHistory(item):''; }
+    if (m.type === 'att-student') return attendanceStudentForm(attendanceStore().students.find(s=>s.id===m.id));
+    if (m.type === 'att-notes') {const s=attendanceStore().students.find(x=>x.id===m.id);return s?attendanceNotesForm(s):'';}
+    if (m.type === 'att-holidays') {const g=data.groups.find(x=>x.id===state.attGroup);return g?attendanceHolidaysForm(g):'';}
+    if (m.type === 'att-import') return attendanceImportForm();
+    if (m.type === 'att-curators') {const g=data.groups.find(x=>x.id===m.id);return g?attendanceCuratorsForm(g):'';}
+    if (m.type === 'att-presentation') return attendancePresentationForm();
+    if (m.type === 'task') return taskForm(m.id ? task(m.id) : null);
+    if (m.type === 'chart') return task(m.id) ? chartInspect(task(m.id)) : '';
+    if (m.type === 'detail') return task(m.id) ? taskDetail(task(m.id)) : '';
+    if (m.type === 'submit') return assignment(m.id) ? submitForm(assignment(m.id)) : '';
+    if (m.type === 'review') return assignment(m.id) ? reviewForm(assignment(m.id)) : '';
+    if (m.type === 'user') return userForm(m.id ? profile(m.id) : null);
+    if (m.type === 'group') return groupForm(m.id ? data.groups.find(g => g.id === m.id) : null);
+    if (m.type === 'import') return importForm();
+    if (m.type === 'chat-new') return chatNewForm();
+    if (m.type === 'message-edit') { const msg=(data.messages||[]).find(x=>x.id===m.id); return msg ? messageEditForm(msg) : ''; }
+    if (m.type === 'message-readers') { const msg=(data.messages||[]).find(x=>x.id===m.id); return msg ? chatInfo(data.conversations.find(c=>c.id===msg.conversation_id),msg) : ''; }
+    if (m.type === 'chat-readers') return chatInfo(data.conversations.find(c=>c.id===m.id));
+    if (m.type === 'credential') return modalFrame('Данные для входа', 'Сохраните пароль сейчас: повторно он не показывается', `<div class="detail-block"><h4>Логин</h4><p>${esc(m.login)}</p></div><div class="detail-block"><h4>Новый пароль</h4><p style="font-family:ui-monospace,monospace;font-size:16px">${esc(m.password)}</p></div><div class="modal-actions"><button class="button primary" data-action="copy-credential">Скопировать логин и пароль</button></div>`);
+    return '';
+  }
+
+  async function uploadFiles(files, context, id) {
+    const added = [];
+    for (const file of files) {
+      if (file.size > 52428800) throw new Error(`Файл «${file.name}» больше 50 МБ`);
+      const clean = file.name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 90) || 'file';
+      const path = `${me().id}/${uid()}-${clean}`;
+      const row = { context, task_id: context === 'task' ? id : null, assignment_id: ['submission', 'feedback'].includes(context) ? id : null, message_id: context === 'chat' ? id : null, owner_id: me().id, storage_path: path, file_name: file.name, mime_type: file.type || 'application/octet-stream', file_size: file.size, created_at: new Date().toISOString() };
+      if (demo) { row.id = uid(); data.attachments.push(row); demoBlobs.set(row.id, file); await saveDemoBlob(row.id, file); added.push(row.id); continue; }
+      const r = await fetch(`${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || e.error || 'Не удалось загрузить файл'); }
+      try { const created = await rest('attachments', 'POST', row); added.push(created[0].id); }
+      catch (e) { await fetch(`${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined); throw e; }
+    }
+    return added;
+  }
+  const demoBlobs = new Map();
+  let demoDbPromise;
+  function demoDb() {
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    if (!demoDbPromise) demoDbPromise = new Promise(resolve => {
+      try {
+        const request = indexedDB.open('fshk-demo-media', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('files');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+    return demoDbPromise;
+  }
+  async function demoBlobOperation(mode, method, id, file) {
+    const db = await demoDb(); if (!db) return null;
+    return new Promise(resolve => {
+      try {
+        const transaction = db.transaction('files', mode);
+        const request = method === 'put' ? transaction.objectStore('files').put(file, id) : method === 'get' ? transaction.objectStore('files').get(id) : transaction.objectStore('files').delete(id);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+  const saveDemoBlob = (id, file) => demoBlobOperation('readwrite', 'put', id, file);
+  const loadDemoBlob = id => demoBlobOperation('readonly', 'get', id);
+  const deleteDemoBlob = id => demoBlobOperation('readwrite', 'delete', id);
+  async function attachmentBlob(item) {
+    if (demo) {
+      const file = demoBlobs.get(item.id) || await loadDemoBlob(item.id);
+      if (!file) throw new Error('Файл демо не сохранился в браузере. Прикрепите его заново.');
+      return file;
+    }
+    if (session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
+    const path = item.storage_path.split('/').map(encodeURIComponent).join('/');
+    const response = await fetch(`${base}/storage/v1/object/authenticated/college-files/${path}`, { headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
+    if (!response.ok) throw new Error('Нет доступа к файлу или он удалён');
+    return response.blob();
+  }
+  function updateVoicePlayers() {
+    for (const box of document.querySelectorAll?.('[data-voice-player]') || []) {
+      const id = box.dataset.voicePlayer, item = (data.attachments || []).find(a => a.id === id);
+      if (!item) continue;
+      const current = state.playback?.id === id, audio = current ? state.playback.audio : null;
+      const duration = voiceDuration(item), position = current ? audio.currentTime : 0;
+      const pct = duration ? Math.min(100, Math.max(0, position / duration * 100)) : 0;
+      const play = box.querySelector('[data-action="voice-toggle"]');
+      if (play) {
+        const playing = current && !audio.paused && !audio.ended;
+        play.innerHTML = ico(state.loadingVoiceId === id ? 'clock' : playing ? 'pause' : 'play', 19);
+        play.setAttribute('aria-label', playing ? 'Пауза' : 'Воспроизвести голосовое');
+        play.disabled = state.loadingVoiceId === id;
+      }
+      const wave = box.querySelector('.voice-wave'); if (wave) wave.style.setProperty('--played', `${pct}%`);
+      const count = box.querySelector('[data-voice-clock]'); if (count) count.textContent = clock(position);
+      const total = box.querySelector('[data-voice-duration]'); if (total) total.textContent = duration ? clock(duration) : '—:—';
+    }
+  }
+  function stopVoice() {
+    state.voiceGeneration++; state.loadingVoiceId = null;
+    const current = state.playback; if (!current) return;
+    state.playback = null; current.audio.pause(); URL.revokeObjectURL(current.url);
+    updateVoicePlayers();
+  }
+  async function playVoice(id) {
+    const current = state.playback;
+    if (current?.id === id) {
+      if (current.audio.paused || current.audio.ended) await current.audio.play(); else current.audio.pause();
+      updateVoicePlayers(); return;
+    }
+    const item = (data.attachments || []).find(a => a.id === id);
+    if (!item || !isVoice(item)) throw new Error('Голосовое сообщение не найдено');
+    stopVoice(); const generation = state.voiceGeneration; state.loadingVoiceId = id; updateVoicePlayers();
+    try {
+      const blob = await attachmentBlob(item);
+      if (generation !== state.voiceGeneration) return;
+      const url = URL.createObjectURL(blob), audio = new Audio(url);
+      audio.preload = 'metadata'; state.playback = { id, audio, url };
+      const sync = () => { if (Number.isFinite(audio.duration) && audio.duration > 0) state.voiceDurations[id] = audio.duration; updateVoicePlayers(); };
+      for (const event of ['timeupdate', 'durationchange', 'loadedmetadata', 'play', 'pause', 'ended']) audio.addEventListener(event, sync);
+      audio.addEventListener('error', () => { if (state.playback?.id === id) { stopVoice(); flash('Не удалось воспроизвести это аудио в браузере.', true); } });
+      await audio.play();
+    } catch (error) { stopVoice(); throw error; }
+    finally { if (generation === state.voiceGeneration) state.loadingVoiceId = null; updateVoicePlayers(); }
+  }
+  async function seekVoice(id, clickEvent, button) {
+    const rect = button.getBoundingClientRect();
+    const fraction = Math.min(1, Math.max(0, (clickEvent.clientX - rect.left) / rect.width));
+    if (state.playback?.id !== id) await playVoice(id);
+    const audio = state.playback?.audio, item = (data.attachments || []).find(a => a.id === id);
+    if (!audio || !item) return;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : voiceDuration(item);
+    if (duration > 0) audio.currentTime = Math.min(duration, fraction * duration);
+    updateVoicePlayers();
+  }
+  async function openAttachment(id) {
+    const item = data.attachments.find(a => a.id === id); if (!item) return;
+    const safePreview = /^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|webm|mp4)|video\/(mp4|webm|ogg)|application\/pdf)$/.test(item.mime_type.split(';')[0]);
+    const preview = safePreview ? window.open('about:blank', '_blank') : null;
+    let file;
+    try {
+      file = await attachmentBlob(item);
+      const url = URL.createObjectURL(file);
+      if (safePreview && preview) { preview.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 300000); }
+      else { preview?.close(); const a = document.createElement('a'); a.href = url; a.download = item.file_name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
+    } catch (e) { preview?.close(); throw e; }
+  }
+  async function loadOfficeScript(server) {
+    if (window.DocsAPI?.DocEditor) return;
+    if (!/^https:\/\//i.test(server)) throw new Error('Для редактора нужен HTTPS-адрес ONLYOFFICE');
+    officeScriptPromise ||= new Promise((resolve,reject) => {
+      const script=document.createElement('script'); script.src=`${server.replace(/\/$/,'')}/web-apps/apps/api/documents/api.js`;
+      script.onload=()=>window.DocsAPI?.DocEditor?resolve():reject(new Error('Редактор ONLYOFFICE не загрузился'));
+      script.onerror=()=>reject(new Error('Сервер ONLYOFFICE недоступен'));
+      document.head.append(script);
+    }).catch(error=>{ officeScriptPromise=null; throw error; });
+    await officeScriptPromise;
+  }
+  function closeOffice(force=false) {
+    if (!force && state.modal?.type==='office-demo' && state.officeDraft?.dirty && !window.confirm('Закрыть без сохранения изменений документа?')) return false;
+    const connected=state.modal?.type==='office';
+    try { officeEditor?.destroyEditor?.(); } catch (_) { /* закрытие вкладки редактора */ }
+    officeEditor=null; state.officeDraft=null; state.modal=null; render();
+    if(connected&&!force){
+      flash('Редактор закрыт. Сохранение изменений может занять несколько секунд.');
+      setTimeout(async()=>{if(!session||state.modal)return;try{await loadData();render();}catch(_){/* следующий опрос обновит данные */}},14000);
+    }
+    return true;
+  }
+  async function openOffice(id) {
+    const item=(data.attachments||[]).find(a=>a.id===id);
+    if (!item || !isOffice(item)) throw new Error('Редактировать можно Word и Excel, приложенные к поручению');
+    const t=task(item.task_id);
+    if (!t || !(isDirector() || t.creator_id===me().id || !!myAssignment(t.id))) throw new Error('Нет доступа к документу');
+    if (demo) {
+      if (!window.FSHKOfficeLite) throw new Error('Демо-редактор не загрузился. Обновите страницу.');
+      const model=await window.FSHKOfficeLite.open(await attachmentBlob(item),item.file_name);
+      state.officeDraft={...model,sheet:0,dirty:false}; state.modal={type:'office-demo',id}; render(); return;
+    }
+    const result=await request('/functions/v1/office-editor',{method:'POST',body:{action:'open',attachment_id:id}});
+    state.modal={type:'office',id,name:item.file_name,version:item.office_version||1,editable:result.editable};
+    render();
+    try { await loadOfficeScript(result.server); officeEditor=new window.DocsAPI.DocEditor('office-container',result.config); }
+    catch(error) { state.modal=null; render(); throw error; }
+  }
+  async function createOfficeDocument(id,kind) {
+    const t=task(id);
+    if (!t || t.state!=='active' || !(t.creator_id===me().id||isDirector()) || !['docx','xlsx'].includes(kind)) throw new Error('Создать документ может автор активного поручения');
+    const response=await fetch(`assets/template.${kind}`);
+    if (!response.ok) throw new Error('Шаблон документа не найден');
+    const blob=await response.blob();
+    const filename=`${t.title.replace(/[\\/:*?"<>|]/g,'').trim().slice(0,70)||'Документ'}_${new Date().toISOString().slice(0,10)}.${kind}`;
+    const mime=kind==='docx'?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const [fileId]=await uploadFiles([new File([blob],filename,{type:mime})],'task',id);
+    await reload();
+    flash('Общий документ создан. Открываем редактор…');
+    if (fileId) await openOffice(fileId);
+  }
+  async function saveOfficeDemo() {
+    const draft=state.officeDraft, item=(data.attachments||[]).find(a=>a.id===state.modal?.id);
+    if (!demo || !draft || !item || task(item.task_id)?.state!=='active') throw new Error('Документ сейчас нельзя изменить');
+    const old=await attachmentBlob(item), previous=item.office_version||1;
+    const next=await window.FSHKOfficeLite.save(draft);
+    if (next.size>52428800) throw new Error('Изменённый документ превышает 50 МБ');
+    demoBlobs.set(`${item.id}:v${previous}`,old); await saveDemoBlob(`${item.id}:v${previous}`,old);
+    data.officeRevisions ||= [];
+    if (!data.officeRevisions.some(r=>r.attachment_id===item.id&&r.version===previous))
+      data.officeRevisions.push({attachment_id:item.id,version:previous,editor_id:item.owner_id,saved_at:item.created_at});
+    const file=new File([next],item.file_name,{type:item.mime_type});
+    demoBlobs.set(item.id,file); await saveDemoBlob(item.id,file);
+    item.file_size=file.size; item.office_version=previous+1; item.office_saved_at=new Date().toISOString(); item.office_last_editor=me().id;
+    data.officeRevisions.push({attachment_id:item.id,version:item.office_version,editor_id:me().id,saved_at:item.office_saved_at});
+    addEvent(item.task_id,null,'document_saved',`${item.file_name} · версия ${item.office_version}`);
+    state.officeDraft=null; state.modal={type:'detail',id:item.task_id}; await reload(); flash('Документ сохранён в поручении');
+  }
+  async function downloadOfficeVersion(id,version) {
+    const item=(data.attachments||[]).find(a=>a.id===id); if(!item||!isOffice(item)) throw new Error('Документ не найден');
+    let file;
+    if (demo) file=version===(item.office_version||1)?await attachmentBlob(item):demoBlobs.get(`${id}:v${version}`)||await loadDemoBlob(`${id}:v${version}`);
+    else {
+      const response=await request('/functions/v1/office-editor',{method:'POST',body:{action:'revision',attachment_id:id,version}});
+      const result=await fetch(response.url); if(!result.ok) throw new Error('Версия недоступна'); file=await result.blob();
+    }
+    if (!file) throw new Error('Эта версия не сохранилась в браузере');
+    blobDownload(item.file_name.replace(/(\.[^.]+)$/i,`_v${version}$1`),file);
+  }
+  async function removeAttachment(id) {
+    const item = data.attachments.find(a => a.id === id); if (!item || item.owner_id !== me().id) return;
+    if (state.playback?.id === id) stopVoice();
+    const revisions=(data.officeRevisions||[]).filter(r=>r.attachment_id===id);
+    if (demo) { data.attachments = data.attachments.filter(a => a.id !== id); data.officeRevisions=data.officeRevisions.filter(r=>r.attachment_id!==id); demoBlobs.delete(id); await deleteDemoBlob(id); for(const r of revisions){demoBlobs.delete(`${id}:v${r.version}`);await deleteDemoBlob(`${id}:v${r.version}`);} return reload(); }
+    await rest('attachments', 'DELETE', undefined, `id=eq.${encodeURIComponent(id)}`);
+    for (const storagePath of new Set([item.storage_path,...revisions.map(r=>r.storage_path)])) {
+      const path=storagePath.split('/').map(encodeURIComponent).join('/');
+      await fetch(`${base}/storage/v1/object/college-files/${path}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
+    }
+    await reload();
+  }
+  async function createTask(form) {
+    const d = new FormData(form); const existing = form.dataset.taskId;
+    const title = String(d.get('title') || '').trim(), description = String(d.get('description') || '');
+    const days = Number(d.get('days') || 0);
+    const due = days ? new Date(Date.now() + days * 86400000) : new Date(String(d.get('due_date') || ''));
+    if (!Number.isFinite(due.valueOf()) || due <= new Date()) throw new Error('Укажите будущий срок');
+    const files = state.pendingFiles.slice(); let id = existing;
+    if (files.some(f => f.size > 52428800)) throw new Error('Размер каждого файла не должен превышать 50 МБ');
+    if (existing) {
+      if (demo) { const t = task(existing); Object.assign(t, { title, description, due_at: due.toISOString(), revision: t.revision + 1, updated_at: new Date().toISOString() }); addEvent(t.id, null, 'edited', 'Изменено поручение'); }
+      else await rpc('edit_task', { p_task: existing, p_title: title, p_description: description, p_due_at: due.toISOString() });
+    } else {
+      const targets = d.getAll('target'); const recipients = d.getAll('recipient');
+      const selected = data.profiles.filter(p => p.active && (recipients.includes(p.id) || targets.includes(p.role) || targets.includes('all') || (targets.includes('curator') && p.is_curator)) && (p.role !== 'director' || (data.settings.allow_director_assignments && p.id !== me().id)));
+      if (!selected.length) throw new Error('Выберите хотя бы одного получателя');
+      if (demo) {
+        id = uid(); data.tasks.unshift({ id, title, description, due_at: due.toISOString(), creator_id: me().id, state: 'active', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), revision: 1 });
+        for (const p of selected) { const a = { id: uid(), task_id: id, user_id: p.id, status: 'assigned', submission_note: '', feedback_note: '', updated_at: new Date().toISOString() }; data.assignments.push(a); addNotification(p.id, 'task_new', `Новое поручение: ${title}`, id, a.id); }
+        addEvent(id, null, 'created', `Получателей: ${selected.length}`);
+      } else id = await rpc('create_task', { p_title: title, p_description: description, p_due_at: due.toISOString(), p_recipients: recipients, p_roles: targets.filter(r => r !== 'curator'), p_curators: targets.includes('curator') });
+    }
+    try { await uploadFiles(files, 'task', id); }
+    catch (e) { state.pendingFiles = []; state.modal = { type: 'detail', id }; await reload(); throw new Error(`Поручение сохранено, но файл не загрузился: ${e.message}`); }
+    state.pendingFiles = []; state.modal = null; state.view = 'tasks'; await reload(); flash(existing ? 'Поручение обновлено' : 'Поручение отправлено');
+  }
+  function addEvent(taskId, assignmentId, kind, body) { data.events.unshift({ id: uid(), task_id: taskId, assignment_id: assignmentId, actor_id: me().id, kind, body, created_at: new Date().toISOString() }); }
+  function addNotification(userId, kind, body, taskId = null, assignmentId = null, conversationId = null) { data.notifications.unshift({ id: uid(), user_id: userId, kind, body, task_id: taskId, assignment_id: assignmentId, conversation_id: conversationId, created_at: new Date().toISOString(), read_at: null }); }
+  async function taskState(id, next) {
+    const t = task(id); if (!t) return;
+    if (next === 'deleted' && !window.confirm(`Удалить поручение «${t.title}»? Оно исчезнет из списков, запись останется в истории базы.`)) return;
+    if (next === 'cancelled' && !window.confirm('Отменить это поручение для всех исполнителей?')) return;
+    if (demo) { t.state = next; t.updated_at = new Date().toISOString(); addEvent(id, null, 'state', next); }
+    else await rpc('set_task_state', { p_task: id, p_state: next });
+    state.modal = null; await reload(); flash('Статус поручения изменён');
+  }
+  async function submitResult(form) {
+    const id = form.dataset.id, fields=new FormData(form), files = state.pendingFiles.slice();
+    const a = assignment(id); if (!a) return;
+    const shared=(data.attachments||[]).some(item=>item.context==='task'&&item.task_id===a.task_id&&isOffice(item));
+    const note=String(fields.get('note')||'').trim() || (shared&&fields.get('shared_updated')==='yes'?'Обновлён общий документ Word/Excel':'');
+    if (!note.trim() && !files.length && !(data.attachments || []).some(x => x.context === 'submission' && x.assignment_id === id)) throw new Error('Добавьте текст или файл');
+    await uploadFiles(files, 'submission', id);
+    if (demo) { a.status = 'submitted'; a.submission_note = note; a.feedback_note = ''; a.submitted_at = new Date().toISOString(); addEvent(a.task_id, id, 'submitted', note); addNotification(task(a.task_id).creator_id, 'task_submitted', `Результат на проверку: ${task(a.task_id).title}`, a.task_id, id); }
+    else await rpc('submit_assignment', { p_assignment: id, p_note: note });
+    state.pendingFiles = []; state.modal = { type: 'detail', id: a.task_id }; await reload(); flash('Результат отправлен на проверку');
+  }
+  async function reviewResult(form, decision) {
+    const id = form.dataset.id, a = assignment(id), note = String(new FormData(form).get('note') || ''), files = state.pendingFiles.slice();
+    if (decision === 'revision' && !note.trim() && !files.length) throw new Error('Добавьте текст, голосовое или файл с замечаниями');
+    await uploadFiles(files, 'feedback', id);
+    if (demo) { a.status = decision; a.feedback_note = note; a.approved_at = decision === 'approved' ? new Date().toISOString() : null; addEvent(a.task_id, id, decision, note); addNotification(a.user_id, `task_${decision}`, `${decision === 'approved' ? 'Приняли' : 'Вернули на доработку'}: ${task(a.task_id).title}`, a.task_id, id); }
+    else await rpc('review_assignment', { p_assignment: id, p_action: decision, p_note: note });
+    state.pendingFiles = []; state.modal = { type: 'detail', id: a.task_id }; await reload(); flash(decision === 'approved' ? 'Результат принят' : 'Отправлено на доработку');
+  }
+  async function saveUser(form) {
+    const d = new FormData(form), id = form.dataset.id;
+    const payload = { full_name: String(d.get('full_name') || '').trim(), login: String(d.get('login') || '').trim().toLowerCase(), role: d.get('role'), position: String(d.get('position') || ''), is_curator: d.get('curator') === 'on' || d.getAll('user_groups').length > 0 };
+    let result;
+    if (id) {
+      if (demo) Object.assign(data.profiles.find(p => p.id === id), payload);
+      else await admin({ action: 'update', id, ...payload });
+      const selected = d.getAll('user_groups'); const old = (data.groupCurators || []).filter(g => g.user_id === id).map(g => g.group_id);
+      for (const gid of selected.filter(g => !old.includes(g))) { if (demo) data.groupCurators.push({ group_id: gid, user_id: id }); else await rest('group_curators', 'POST', { group_id: gid, user_id: id }); }
+      for (const gid of old.filter(g => !selected.includes(g))) { if (demo) data.groupCurators = data.groupCurators.filter(g => !(g.group_id === gid && g.user_id === id)); else await rest('group_curators', 'DELETE', undefined, `group_id=eq.${gid}&user_id=eq.${id}`); }
+      state.modal = null;
+    } else {
+      payload.password = String(d.get('password') || '');
+      if (payload.password && payload.password.length < 10) throw new Error('Пароль должен содержать минимум 10 символов');
+      if (demo) { payload.id = uid(); payload.active = true; result = { ...payload, password: payload.password || 'Demo-Strong-Password-2026' }; data.profiles.push(payload); }
+      else result = await admin({ action: 'create', ...payload });
+      state.modal = { type: 'credential', login: result.login, password: result.password };
+    }
+    await reload(); flash('Данные сотрудника сохранены');
+  }
+  async function setUserActive(id, active) {
+    if (!active && !window.confirm('Отключить доступ сотруднику? История поручений сохранится.')) return;
+    if (demo) data.profiles.find(p => p.id === id).active = active;
+    else await admin({ action: 'set-active', id, active });
+    state.modal = null; await reload(); flash(active ? 'Доступ включён' : 'Доступ отключён');
+  }
+  async function resetPassword(id) {
+    let result;
+    if (demo) result = { password: 'Demo-Reset-Password-2026' };
+    else result = await admin({ action: 'reset-password', id });
+    state.modal = { type: 'credential', login: profile(id).login, password: result.password }; render();
+  }
+  async function saveGroup(form) {
+    const d = new FormData(form), id = form.dataset.id;
+    const g = { name: String(d.get('name') || '').trim(), academic_year: String(d.get('academic_year') || '').trim(), course: d.get('course') ? Number(d.get('course')) : null };
+    if(!/^[1-3][^\s-]+-\d+$/.test(g.name))throw new Error('Название должно выглядеть как 1ЭГС-10 или 1ЖМ-1');
+    if(!/^\d{4}\/\d{4}$/.test(g.academic_year)||Number(g.academic_year.slice(5))!==Number(g.academic_year.slice(0,4))+1)throw new Error('Укажите учебный год, например 2026/2027');
+    g.course=Number(g.name[0]);
+    if (demo) { if (id) Object.assign(data.groups.find(x => x.id === id), g); else data.groups.push({ id: uid(), ...g, active: true }); }
+    else await rest('study_groups', id ? 'PATCH' : 'POST', g, id ? `id=eq.${id}` : '');
+    state.modal = null; await reload(); flash('Группа сохранена');
+  }
+  async function refreshAttendance() { if(demo)saveDemo();else await loadAttendanceData();render(); }
+  async function saveAttendanceStudent(form) {
+    const id=form.dataset.id||null,fields=new FormData(form),g=data.groups.find(x=>x.id===state.attGroup),name=String(fields.get('full_name')||'').trim().replace(/\s+/g,' '),excluded=fields.get('excluded')==='on';
+    if(!g?.active||!canEditAttendance(g.id)||name.length<3)throw new Error('Проверьте группу и ФИО');
+    if(demo){if(id){const s=data.students.find(x=>x.id===id);Object.assign(s,{full_name:name,excluded,removed_at:null,updated_at:new Date().toISOString()});}else data.students.push({id:uid(),group_id:g.id,full_name:name,excluded,removed_at:null,created_at:new Date().toISOString()});}
+    else await rpc('save_student',{p_group:g.id,p_student:id,p_name:name,p_excluded:excluded});
+    state.modal=null;await refreshAttendance();flash('Карточка студента сохранена');
+  }
+  async function removeAttendanceStudent(id) {
+    const s=attendanceStore().students.find(x=>x.id===id);
+    if(!s||!canEditAttendance(s.group_id)||!window.confirm(`Удалить «${s.full_name}» из ведомости? История отметок сохранится.`))return;
+    if(demo)s.removed_at=new Date().toISOString();else await rpc('remove_student',{p_student:id});
+    state.modal=null;await refreshAttendance();flash('Студент скрыт из текущей ведомости');
+  }
+  async function markAttendanceStudent(id,status) {
+    const store=attendanceStore(),s=store.students.find(x=>x.id===id),g=data.groups.find(x=>x.id===s?.group_id),day=state.attDay;
+    if(!s||!g?.active||!canEditAttendance(g.id)||s.excluded||s.removed_at||attendanceHoliday(g.id,day)||day>localDay()||!inYear(day,g.academic_year))throw new Error('Этот день или студент недоступен для отметки');
+    if(status&&!attLabels[status])throw new Error('Неизвестная отметка');
+    if(!demo)await rpc('set_attendance_mark',{p_student:id,p_day:day,p_status:status||null});
+    const old=store.marks.findIndex(m=>m.student_id===id&&m.day===day);
+    if(old>=0)store.marks.splice(old,1);
+    if(status)store.marks.push({id:uid(),group_id:g.id,student_id:id,day,status,updated_by:me().id,updated_at:new Date().toISOString()});
+    if(demo)saveDemo();else {
+      const month=day.slice(0,7),current=attCounts(attendanceMonthMarks(g.id));
+      let summary=store.summary.find(x=>x.group_id===g.id&&x.month===month);
+      if(!summary){summary={group_id:g.id,month};store.summary.push(summary);}
+      Object.assign(summary,{present:current.present,absent:current.absent,sick:current.sick,left_early:current.left_early});
+    }
+    render();
+  }
+  async function bulkAttendancePresent(id) {
+    const g=data.groups.find(x=>x.id===id);
+    if(!g?.active||!canEditAttendance(id)||attendanceHoliday(id,state.attDay)||state.attDay>localDay())throw new Error('Этот день недоступен');
+    const missing=eligibleStudents(id).filter(s=>!attendanceMark(s.id,state.attDay));
+    if(!missing.length){flash('Все студенты уже отмечены');return;}
+    if(demo)for(const s of missing)data.attendanceMarks.push({id:uid(),group_id:id,student_id:s.id,day:state.attDay,status:'present',updated_by:me().id});
+    else await rpc('mark_attendance_present',{p_group:id,p_day:state.attDay});
+    await refreshAttendance();flash(`Отмечено «Есть»: ${missing.length}`);
+  }
+  async function saveAttendanceHolidays(form) {
+    const g=data.groups.find(x=>x.id===state.attGroup),chosen=new Set(new FormData(form).getAll('holiday')),
+      before=new Set(attendanceStore().holidays.filter(h=>h.group_id===g.id&&h.day.startsWith(state.attMonth)).map(h=>h.day));
+    const add=[...chosen].filter(day=>!before.has(day)),remove=[...before].filter(day=>!chosen.has(day));
+    if(!canEditAttendance(g.id)||!g.active)throw new Error('Нет доступа к календарю');
+    if(demo){data.attendanceHolidays=data.attendanceHolidays.filter(h=>!(h.group_id===g.id&&remove.includes(h.day)));add.forEach(day=>data.attendanceHolidays.push({group_id:g.id,day,set_by:me().id}));}
+    else {if(add.length)await rpc('set_attendance_holidays',{p_group:g.id,p_days:add,p_off:true});if(remove.length)await rpc('set_attendance_holidays',{p_group:g.id,p_days:remove,p_off:false});}
+    state.modal=null;await refreshAttendance();flash(`Календарь сохранён: ${chosen.size} выходных`);
+  }
+  async function saveAttendanceNote(form) {
+    const id=form.dataset.id,s=attendanceStore().students.find(x=>x.id===id),body=String(new FormData(form).get('body')||'').trim();
+    if(!s||!canEditAttendance(s.group_id)||!body||body.length>1500)throw new Error('Введите примечание до 1500 символов');
+    const noteId=demo?uid():await rpc('add_student_note',{p_student:id,p_body:body});
+    attendanceStore().notes.unshift({id:noteId,student_id:id,author_id:me().id,body,created_at:new Date().toISOString()});
+    if(demo)saveDemo();render();flash('Примечание добавлено');
+  }
+  async function assignAttendanceCurator(groupId,userId,assign) {
+    if(!['director','administration'].includes(me()?.role)||!data.groups.find(g=>g.id===groupId)?.active||!userId)throw new Error('Группа или сотрудник недоступен');
+    if(demo){if(assign){if(!data.groupCurators.some(c=>c.group_id===groupId&&c.user_id===userId))data.groupCurators.push({group_id:groupId,user_id:userId});data.profiles.find(p=>p.id===userId).is_curator=true;}
+      else data.groupCurators=data.groupCurators.filter(c=>!(c.group_id===groupId&&c.user_id===userId));saveDemo();}
+    else{await rpc('assign_group_curator',{p_group:groupId,p_user:userId,p_assign:assign});await loadData();}
+    state.modal={type:'att-curators',id:groupId};render();flash(assign?'Куратор назначен':'Куратор откреплён');
+  }
+  async function importAttendanceStudents() {
+    const rows=state.attImportRows;
+    if(!['director','administration'].includes(me()?.role)||!rows?.length)throw new Error('Выберите список студентов');
+    let result;
+    if(demo){let added=0,skipped=0,newGroups=0;for(const r of rows){let g=data.groups.find(x=>x.name===r.group&&x.academic_year===schoolYear(localDay()));if(!g){g={id:uid(),name:r.group,academic_year:schoolYear(localDay()),course:Number(r.group[0]),active:true};data.groups.push(g);newGroups++;}if(data.students.some(s=>s.group_id===g.id&&s.full_name.toLowerCase()===r.name.toLowerCase()&&!s.removed_at)){skipped++;continue;}data.students.push({id:uid(),group_id:g.id,full_name:r.name,excluded:false,removed_at:null,created_at:new Date().toISOString()});added++;}result={added,skipped,groups:newGroups};saveDemo();}
+    else {result=await rpc('import_students',{p_rows:rows});await loadData();}
+    state.attYear=schoolYear(localDay());state.attMonth=localDay().slice(0,7);state.attImportRows=null;state.modal=null;
+    await loadAttendanceData();render();flash(`Импортировано: ${result.added}; уже были: ${result.skipped}; новых групп: ${result.groups}`);
+  }
+  async function startDirect(userId, stayMini = false) {
+    if (!userId || userId === me().id) return;
+    let id;
+    if (demo) {
+      const pair = [me().id, userId].sort().join(':');
+      let c = data.conversations.find(x => x.direct_key === pair);
+      if (!c) { c = { id: uid(), kind: 'direct', direct_key: pair }; data.conversations.push(c); data.members.push({ conversation_id: c.id, user_id: me().id }, { conversation_id: c.id, user_id: userId }); }
+      id = c.id;
+    } else id = await rpc('get_or_create_direct', { p_user: userId });
+    state.selectedChat = id; state.modal = null; state.chatPicker = false; if (!stayMini) state.view = 'chat'; await markChatRead(id); await reload();
+  }
+  async function selectChat(id) {
+    state.selectedChat = id; state.chatDraft = ''; state.chatPicker = false;
+    await markChatRead(id);
+    await reload();
+  }
+  async function saveMessage(form) {
+    const id=form.dataset.id, m=(data.messages||[]).find(x=>x.id===id), body=String(new FormData(form).get('body')||'').trim();
+    if (!m || m.sender_id!==me().id || m.deleted_at) throw new Error('Это сообщение нельзя изменить');
+    if (!body && !(data.attachments||[]).some(a=>a.context==='chat'&&a.message_id===id)) throw new Error('Добавьте текст или оставьте вложение');
+    if (demo) { m.body=body; m.edited_at=new Date().toISOString(); } else await rpc('edit_message',{p_message:id,p_body:body});
+    state.modal=null; await reload(); flash('Сообщение изменено');
+  }
+  async function deleteMessage(id) {
+    const m=(data.messages||[]).find(x=>x.id===id);
+    if (!m || m.sender_id!==me().id) throw new Error('Можно удалить только своё сообщение');
+    if (!window.confirm('Удалить сообщение для всех участников чата?')) return;
+    if (demo) { m.body=''; m.deleted_at=new Date().toISOString(); }
+    else await rpc('delete_message',{p_message:id});
+    await reload(); flash('Сообщение удалено');
+  }
+  async function sendChat(form) {
+    const body = String(new FormData(form).get('body') || '').trim(), files = state.chatFiles.slice(), cid = form.dataset.chatForm;
+    if (!body && !files.length) return;
+    let id;
+    if (demo) { id = uid(); data.messages.push({ id, conversation_id: cid, sender_id: me().id, body, created_at: new Date().toISOString() }); const c = data.conversations.find(x => x.id === cid); const audience = c.kind === 'direct' ? data.members.filter(m => m.conversation_id === cid).map(m => m.user_id) : data.profiles.filter(p => p.active && (!c.target_role || p.role === 'director' || c.target_role === p.role || (c.target_role === 'curator' && p.is_curator))).map(p => p.id); audience.filter(x => x !== me().id).forEach(x => addNotification(x, 'chat_message', `Новое сообщение в чате: ${chatTitle(c)}`, null, null, cid)); }
+    else { const messages = await rest('messages', 'POST', { conversation_id: cid, sender_id: me().id, body }); id = messages[0].id; }
+    state.chatFiles = []; state.chatDraft = '';
+    try { await uploadFiles(files, 'chat', id); }
+    catch (e) { await reload(); throw new Error(`Сообщение отправлено, но файл не загрузился: ${e.message}`); }
+    await reload();
+  }
+  function updateRecordIndicators() {
+    for (const button of document.querySelectorAll?.('[data-action="record"]') || []) {
+      const active = state.recorder?.state === 'recording' && state.recordingTarget === button.dataset.target;
+      button.classList.toggle('recording', active);
+      button.setAttribute('aria-pressed', String(!!active));
+      button.setAttribute('aria-label', active ? `Остановить запись: ${clock(state.recordingSeconds)}` : 'Записать голосовое');
+      button.title = active ? 'Нажмите, чтобы завершить запись' : 'Записать голосовое';
+      const label = button.querySelector('.record-label');
+      if (label && button.dataset.target !== 'chat') label.textContent = active ? 'Остановить' : 'Записать голосовое';
+      const timer = button.querySelector('.record-clock'); if (timer) timer.textContent = active ? clock(state.recordingSeconds) : '';
+    }
+  }
+  function updatePendingFiles(target) {
+    if (target === 'chat') {
+      for (const box of document.querySelectorAll?.('[data-chat-draft]') || []) {
+        box.hidden = !state.chatFiles.length;
+        box.textContent = state.chatFiles.length ? `Готово к отправке: ${pendingDescription(state.chatFiles)}` : '';
+      }
+    } else {
+      const hint = $('pending-hint');
+      if (hint) hint.textContent = state.pendingFiles.length ? `Готово к отправке: ${pendingDescription(state.pendingFiles)}` : 'Прикреплять файлы необязательно.';
+    }
+  }
+  function stopRecording(discard = false) {
+    state.recordingGeneration++;
+    if (!state.recorder) { updateRecordIndicators(); return Promise.resolve(); }
+    if (discard) state.recordDiscard = true;
+    if (state.recorder.state === 'recording') state.recorder.stop();
+    updateRecordIndicators();
+    return state.recordCompletion || Promise.resolve();
+  }
+  async function recordAudio(target) {
+    if (state.recorder) { await stopRecording(false); return; }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Запись голоса доступна через HTTPS или localhost в браузере с микрофоном');
+    const generation = ++state.recordingGeneration;
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (error) { throw new Error('Микрофон недоступен. Проверьте разрешение браузера и подключение микрофона.'); }
+    if (generation !== state.recordingGeneration) { stream.getTracks().forEach(track => track.stop()); return; }
+    let recorder;
+    try { recorder = new MediaRecorder(stream); }
+    catch (_) { stream.getTracks().forEach(track => track.stop()); throw new Error('Браузер не смог начать запись аудио'); }
+    const chunks = [], levels = [], started = Date.now();
+    let context, analyser, samples;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (AudioContext) {
+        context = new AudioContext(); analyser = context.createAnalyser(); analyser.fftSize = 256;
+        context.createMediaStreamSource(stream).connect(analyser);
+        samples = new Uint8Array(analyser.fftSize);
+        context.resume?.().catch(() => undefined);
+      }
+    } catch (_) { context?.close?.().catch(() => undefined); context = null; }
+    state.recorder = recorder; state.recordingTarget = target; state.recordingStarted = started; state.recordingSeconds = 0; state.recordDiscard = false;
+    state.recordCompletion = new Promise(resolve => {
+      recorder.onstop = () => {
+        clearInterval(state.recordTimer); state.recordTimer = null;
+        stream.getTracks().forEach(track => track.stop()); context?.close?.().catch(() => undefined);
+        if (!state.recordDiscard) {
+          const type = recorder.mimeType || 'audio/webm', blob = new Blob(chunks, { type });
+          if (blob.size) {
+            const duration = Math.max(1, Math.round((Date.now() - started) / 1000));
+            const heights = Array.from({ length: 32 }, (_, i) => {
+              const lo = Math.floor(i * levels.length / 32), hi = Math.max(lo + 1, Math.ceil((i + 1) * levels.length / 32));
+              return Math.min(15, Math.max(1, Math.round(Math.max(...levels.slice(lo, hi), 2) * .75)));
+            }).map(n => n.toString(16)).join('');
+            const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+            const file = new File([blob], `Голосовое_${duration}s_${heights}_${new Date().toISOString().replaceAll(':', '-')}.${ext}`, { type });
+            if (target === 'chat') state.chatFiles.push(file); else state.pendingFiles.push(file);
+            updatePendingFiles(target); flash('Голосовое готово к отправке');
+          } else flash('Запись пуста. Попробуйте записать голосовое ещё раз.', true);
+        }
+        if (state.recorder === recorder) { state.recorder = null; state.recordingTarget = null; state.recordCompletion = null; }
+        updateRecordIndicators(); resolve();
+      };
+    });
+    recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+    recorder.onerror = () => { state.recordDiscard = true; flash('Запись прервалась. Проверьте микрофон.', true); stopRecording(true); };
+    try { recorder.start(250); }
+    catch (_) { state.recordDiscard = true; recorder.onstop(); throw new Error('Браузер не смог начать запись аудио'); }
+    state.recordTimer = setInterval(() => {
+      state.recordingSeconds = Math.floor((Date.now() - started) / 1000);
+      if (analyser) {
+        analyser.getByteTimeDomainData(samples);
+        const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value - 128)), 0);
+        levels.push(Math.min(20, Math.max(2, Math.round(peak / 4))));
+      }
+      updateRecordIndicators();
+    }, 120);
+    updateRecordIndicators();
+  }
+
+  function parseDelimited(text) {
+    const lines = []; let row = [], field = '', quoted = false;
+    const source = text.replace(/^\uFEFF/, '');
+    const first = source.split(/\r?\n/, 1)[0]; const delimiter = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : ',';
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (c === '"' && quoted && source[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = !quoted;
+      else if (c === delimiter && !quoted) { row.push(field); field = ''; }
+      else if ((c === '\n' || c === '\r') && !quoted) { if (c === '\r' && source[i + 1] === '\n') i++; row.push(field); if (row.some(x => x.trim())) lines.push(row); row = []; field = ''; }
+      else field += c;
+    }
+    row.push(field); if (row.some(x => x.trim())) lines.push(row);
+    if (!lines.length) throw new Error('CSV пустой');
+    const headers = lines.shift().map(h => h.trim().toLowerCase());
+    return {headers,lines};
+  }
+  function parseCSV(text) {
+    const {headers,lines}=parseDelimited(text);
+    const find = name => headers.indexOf(name.toLowerCase());
+    const name = find('ФИО'), login = find('Логин'), role = find('Роль'), position = find('Должность'), curator = find('Куратор');
+    if (name < 0 || login < 0 || role < 0) throw new Error('Нужны колонки ФИО, Логин, Роль');
+    return lines.filter(r => r[name]?.trim() && r[login]?.trim()).map(r => ({ name: r[name].trim(), login: r[login].trim().toLowerCase(), role: roles[r[role]?.trim()] ? r[role].trim() : '', position: position >= 0 ? r[position]?.trim() || '' : '', curator: curator >= 0 && /^(да|true|1)$/i.test(r[curator]?.trim() || '') }));
+  }
+  function parseStudentCSV(text) {
+    const {headers,lines}=parseDelimited(text),group=headers.indexOf('группа'),name=headers.indexOf('фио');
+    if(group<0||name<0||headers.length!==2)throw new Error('CSV должен содержать только колонки «Группа» и «ФИО»');
+    const rows=lines.filter(r=>r[group]?.trim()&&r[name]?.trim()).map(r=>({group:r[group].trim(),name:r[name].trim().replace(/\s+/g,' ')}));
+    if(!rows.length||rows.length>500)throw new Error('Файл должен содержать от 1 до 500 студентов');
+    if(rows.some(r=>!/^([1-3])[^\s-]+-\d+$/.test(r.group)||r.name.length<3||r.name.length>180))throw new Error('Проверьте название группы и ФИО');
+    return rows;
+  }
+  async function runImport() {
+    const ready = (state.importRows || []).filter(r => r.role && r.role !== 'director' && !data.profiles.some(p => p.login === r.login));
+    if (!ready.length) throw new Error('Нет сотрудников с выбранной ролью для создания');
+    const created = [], errors = [];
+    for (let i = 0; i < ready.length; i++) {
+      const r = ready[i];
+      try {
+        let out;
+        if (demo) { out = { id: uid(), login: r.login, full_name: r.name, password: 'Demo-Imported-2026' }; data.profiles.push({ id: out.id, login: r.login, full_name: r.name, role: r.role, position: r.position, is_curator: r.curator, active: true }); }
+        else out = await admin({ action: 'create', full_name: r.name, login: r.login, role: r.role, position: r.position, is_curator: r.curator });
+        created.push([r.name, r.login, out.password]);
+      } catch (e) { errors.push(`${r.login}: ${e.message}`); }
+      if (i % 5 === 4) flash(`Создано ${created.length} из ${i + 1}; продолжаю импорт…`);
+    }
+    if (created.length) csvDownload(`ФСХК_новые_пароли_${new Date().toISOString().slice(0, 10)}.csv`, [['ФИО', 'Логин', 'Новый пароль'], ...created]);
+    state.modal = null; state.importRows = null; await reload();
+    flash(`Создано ${created.length} аккаунтов${errors.length ? `, ошибок: ${errors.length}. ${errors.slice(0, 2).join('; ')}` : ''}. Файл с новыми паролями загружен на ваш компьютер.`, !!errors.length);
+  }
+  function exportReport(which) {
+    if (!isDirector()) throw new Error('Скачать отчёты может директор');
+    const c = calculations(), date = new Date().toISOString().slice(0, 10);
+    if (which === 'assignments') csvDownload(`ФСХК_поручения_${date}.csv`, [['Поручение', 'Автор', 'Исполнитель', 'Должность', 'Срок', 'Состояние', 'Статус результата', 'Дата принятия'], ...c.rows.map(r => [task(r.task_id)?.title, profile(r.creator_id).full_name, profile(r.user_id).full_name, profile(r.user_id).position, fmt(r.due_at), states[r.state], statuses[r.status]?.[0], r.approved_at ? fmt(r.approved_at) : ''])]);
+    else if (which === 'rating') csvDownload(`ФСХК_рейтинг_${date}.csv`, [['Сотрудник', 'Роль', 'Назначено', 'Принято', 'Просрочено', 'Исполнение %', 'Зона'], ...c.people.map(p => [p.full_name, roles[p.role], p.total, p.done, p.late, p.score, { green: 'Зелёная', orange: 'Оранжевая', red: 'Красная', none: 'Нет данных' }[p.zone]])]);
+    else if (which === 'metrics') csvDownload(`ФСХК_показатели_${date}.csv`, [['Показатель', 'Значение'], ['Период', { year: 'Этот год', month: 'Последние 30 дней', all: 'Всё время' }[state.period]], ['Назначено', c.rows.length], ['Принято', c.approved], ['Ждут проверки', c.submitted], ['Просрочено', c.overdue], ['Исполнение %', c.pct], ['Зелёная зона', c.green], ['Оранжевая зона', c.orange], ['Красная зона', c.red]]);
+    else if (which === 'chart') { const match = trendChart(c.rows).match(/<svg([\s\S]*?)<\/svg>/); if (!match) throw new Error('Пока нет данных для диаграммы'); const svg = match[0].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '); blobDownload(`ФСХК_динамика_${date}.svg`, new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })); }
+    flash('Отчёт подготовлен');
+  }
+  const presentationStyle = `*{box-sizing:border-box}body{margin:0;background:#101f46;font-family:Arial,Helvetica,sans-serif;color:#1e3054}section.slide{width:min(1200px,100vw);min-height:min(675px,100vh);margin:20px auto;padding:65px 72px;position:relative;background:linear-gradient(125deg,#f8fbff,#eff8fa);border-radius:22px;overflow:hidden;display:none;box-shadow:0 20px 55px #09153188}section.slide.active{display:block}.slide:before{content:'';position:absolute;width:550px;height:550px;border-radius:50%;background:#ddf6f1;right:-180px;top:-300px}.slide h1{position:relative;font-size:47px;margin:12px 0 12px;color:#143272;letter-spacing:-.045em}.slide h2{position:relative;font-size:36px;color:#143272;margin:0 0 25px}.slide p{position:relative;color:#596d8b}.slide .logo{position:relative;width:85px;height:85px;object-fit:contain}.slide .metrics{position:relative;display:flex;gap:15px;flex-wrap:wrap;margin-top:45px}.slide .metric{min-width:220px;background:white;border-radius:20px;padding:24px;border:1px solid #e0eafa;box-shadow:0 10px 25px #2859a411}.slide .metric strong{display:block;font-size:45px;color:#245fe2}.slide .metric span{font-size:15px;color:#5a6c85}.slide .bar{position:relative;display:flex;align-items:center;gap:15px;margin:15px 0;font-size:15px}.slide .bar .track{flex:1;max-width:550px;height:16px;background:#e3ebf8;border-radius:20px;overflow:hidden}.slide .bar .fill{height:100%;border-radius:20px;background:linear-gradient(90deg,#0dc2af,#2a62e4)}.slide .chart-wrap{position:relative;width:100%;max-width:970px}.slide .legend{position:relative;display:flex;gap:20px;font-size:13px;color:#637696}.slide .legend i{display:inline-block;width:9px;height:9px;margin-right:5px;border-radius:4px}.slide table{position:relative;width:100%;border-collapse:collapse;font-size:14px;background:white}.slide th,.slide td{text-align:left;border-bottom:1px solid #e6edf7;padding:13px}.slide th{background:#e8f1ff}.slide .foot{position:absolute;bottom:28px;left:72px;font-size:12px;color:#8493ad}.controls{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:10;background:#fff;border-radius:13px;padding:9px 16px;display:flex;gap:15px;align-items:center;box-shadow:0 7px 20px #0004}.controls button{border:0;border-radius:9px;background:#2d64df;color:#fff;padding:9px 13px;cursor:pointer}@media print{@page{size:A4 landscape;margin:0}body{background:white}section.slide,section.slide.active{display:block!important;break-after:page;margin:0;width:100vw;height:100vh;min-height:0;border-radius:0;box-shadow:none;padding:35px 50px}.slide h1{font-size:39px}.slide h2{font-size:31px}.slide .foot{bottom:18px;left:50px}.controls{display:none}}`;
+  const presentationComfort = `body{background:#e2e8ed;color:#17283c}section.slide{background:#edf1f4;box-shadow:0 12px 35px #233b5329}.slide:before{background:#dce8eb}.slide h1,.slide h2{color:#203b5b}.slide p,.slide .legend{color:#3d526a}.slide .metric{background:#e3ebf0;border-color:#aebecb}.slide .metric strong{color:#28517f}.slide .metric span,.slide .foot{color:#3d526a}.slide .bar .track{background:#c7d4dc}.slide .bar .fill{background:#477d84}.slide table{background:#edf1f4;font-size:17px}.slide th{background:#dae4eb;color:#203b5b}.slide td,.slide th{border-color:#afbecb}.controls{background:#e8eef1}.controls button{background:#28517f}`;
+  async function makePresentation(sections) {
+    if (!isDirector()) throw new Error('Доступ только директору');
+    if (!sections.length) throw new Error('Выберите хотя бы один раздел');
+    const c = calculations(), date = fmt(new Date()), name = me().full_name;
+    let logo = '';
+    try { const b = await fetch('assets/logo.webp').then(r => r.blob()); logo = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsDataURL(b); }); } catch (_) { /* text title still works */ }
+    const cover = `<section class="slide active"><img class="logo" src="${logo}" alt="Герб колледжа"><h1>Контроль работы колледжа</h1><p style="font-size:23px">ФСХК · Мониторинг платформа</p><p style="margin-top:80px">Отчёт по исполнению поручений · ${esc(date)}</p><p>Подготовил(а): ${esc(name)}</p><div class="foot">Федоровский сельскохозяйственный колледж</div></section>`;
+    const slide = (title, content, i) => `<section class="slide"><h2>${title}</h2>${content}<div class="foot">ФСХК · ${esc(date)} · ${i}</div></section>`;
+    const content = [];
+    if (sections.includes('summary')) content.push(slide('Общие показатели', `<div class="metrics"><div class="metric"><strong>${c.rows.length}</strong><span>Назначений</span></div><div class="metric"><strong>${c.approved}</strong><span>Принято</span></div><div class="metric"><strong>${c.submitted}</strong><span>На проверке</span></div><div class="metric"><strong>${c.overdue}</strong><span>Просрочено</span></div></div><p style="font-size:25px;margin-top:35px">Доля принятых результатов: <b>${c.pct}%</b></p>`, content.length + 1));
+    if (sections.includes('trend')) content.push(slide('Динамика исполнения', trendChart(c.rows, false), content.length + 1));
+    if (sections.includes('zones')) content.push(slide('Зоны внимания', `<div class="metrics"><div class="metric"><strong style="color:#11ae86">${c.green}</strong><span>Зелёная зона</span></div><div class="metric"><strong style="color:#d48a28">${c.orange}</strong><span>Оранжевая зона</span></div><div class="metric"><strong style="color:#df6872">${c.red}</strong><span>Красная зона</span></div></div><p style="margin-top:25px">Без поручений: ${c.people.filter(p => p.zone === 'none').length} сотрудников. У них пока нет оценки.</p>`, content.length + 1));
+    if (sections.includes('rating')) content.push(slide('Рейтинг сотрудников', c.people.filter(p => p.total).sort((a, b) => b.score - a.score || b.done - a.done).slice(0, 8).map((p, i) => `<div class="bar"><b style="min-width:220px">${i + 1}. ${esc(p.full_name)}</b><div class="track"><div class="fill" style="width:${p.score}%"></div></div><b>${p.score}%</b></div>`).join('') || '<p>Данные появятся после выполнения поручений.</p>', content.length + 1));
+    if (sections.includes('deadlines')) content.push(slide('Поручения, требующие внимания', `<table><thead><tr><th>Поручение</th><th>Исполнитель</th><th>Срок</th></tr></thead><tbody>${c.rows.filter(r => r.status !== 'approved' && r.state === 'active').sort((a, b) => new Date(a.due_at) - new Date(b.due_at)).slice(0, 7).map(r => `<tr><td>${esc(task(r.task_id)?.title || '')}</td><td>${esc(profile(r.user_id).full_name)}</td><td>${fmt(r.due_at)}</td></tr>`).join('') || `<tr><td colspan="3">Невыполненных поручений нет</td></tr>`}</tbody></table>`, content.length + 1));
+    const script = `let i=0;const slides=[...document.querySelectorAll('.slide')];function show(n){i=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,k)=>s.classList.toggle('active',k===i));document.querySelector('#num').textContent=(i+1)+' / '+slides.length}document.querySelector('#prev').onclick=()=>show(i-1);document.querySelector('#next').onclick=()=>show(i+1);onkeydown=e=>{if(['ArrowRight','PageDown',' '].includes(e.key))show(i+1);if(['ArrowLeft','PageUp'].includes(e.key))show(i-1)}`;
+    const doc = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ФСХК — презентация ${esc(date)}</title><style>${presentationStyle}${presentationComfort}</style></head><body>${cover}${content.join('')}<div class="controls"><button id="prev">← Назад</button><span id="num">1 / ${content.length + 1}</span><button id="next">Вперёд →</button><button onclick="window.print()">Сохранить в PDF / печать</button></div><script>${script}</script></body></html>`;
+    const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
+    blobDownload(`ФСХК_презентация_${new Date().toISOString().slice(0, 10)}.html`, blob);
+    const viewer = window.open(URL.createObjectURL(blob), '_blank'); if (!viewer) flash('Презентация скачана. Откройте HTML-файл на компьютере.');
+    else flash('Презентация открыта в новой вкладке и скачана');
+  }
+
+  function attendanceReportData() {
+    const groups=visibleAttendanceGroups().filter(g=>canAttendAnalyze()||myCuratorGroups().has(g.id));
+    const chosen=state.view==='attendance'?groups.filter(g=>g.id===state.attGroup):groups.filter(g=>state.attAnalyticsGroup==='all'||g.id===state.attAnalyticsGroup);
+    const ids=new Set(chosen.map(g=>g.id)),store=attendanceStore();
+    const students=store.students.filter(s=>ids.has(s.group_id)&&!s.excluded&&!s.removed_at).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
+    const byStudent=new Map(students.map(s=>[s.id,s]));
+    const marks=store.marks.filter(m=>ids.has(m.group_id)&&m.day.startsWith(state.attMonth)&&byStudent.has(m.student_id)&&!attendanceHoliday(m.group_id,m.day));
+    return {groups:chosen,students,byStudent,marks,store};
+  }
+  function exportAttendance(kind) {
+    if(!canAttend())throw new Error('Нет доступа к посещаемости');
+    const {groups,students,byStudent,marks,store}=attendanceReportData();
+    const groupName=id=>groups.find(g=>g.id===id)?.name||'';
+    const prefix=`ФСХК_посещаемость_${state.attMonth}`;
+    if(kind==='roster') {
+      const days=Array.from({length:daysInMonth(state.attMonth)},(_,i)=>`${state.attMonth}-${String(i+1).padStart(2,'0')}`);
+      const look=new Map(marks.map(m=>[`${m.student_id}:${m.day}`,m.status]));
+      const rows=[['Группа','ФИО',...days.map(d=>d.slice(8)), 'Есть','Нет','Больничный','Ушёл с занятий','Посещение %']];
+      for(const s of students){const statuses=days.map(day=>attendanceHoliday(s.group_id,day)?'holiday':look.get(`${s.id}:${day}`)||'');const c=attCounts(statuses.filter(x=>x&&x!=='holiday').map(status=>({status})));rows.push([groupName(s.group_id),s.full_name,...statuses.map(x=>attCodes[x]||''),c.present,c.absent,c.sick,c.left_early,c.pct??'']);}
+      csvDownload(`${prefix}_ведомость.csv`,rows);return;
+    }
+    if(kind==='exceptions') {
+      const filtered=marks.filter(m=>['absent','sick','left_early'].includes(m.status)).filter(m=>state.attStatusFilter==='all'||m.status===state.attStatusFilter).filter(m=>byStudent.get(m.student_id).full_name.toLowerCase().includes(state.attQuery.toLowerCase()));
+      csvDownload(`${prefix}_по_фамилиям.csv`,[['Дата','Группа','ФИО','Отметка','Примечание'],...filtered.sort((a,b)=>a.day.localeCompare(b.day)).map(m=>[m.day,groupName(m.group_id),byStudent.get(m.student_id).full_name,attLabels[m.status],store.notes.filter(n=>n.student_id===m.student_id).map(n=>n.body).join(' | ')])]);return;
+    }
+    if(kind==='analytics') {
+      const rows=[['Учебный год','Месяц','Группа','Всего отметок','Посетили (включая ушедших)','Нет','Больничный','Ушли с занятий','Посещение %']];
+      for(const g of groups){const c=attCounts(marks.filter(m=>m.group_id===g.id));rows.push([state.attYear,state.attMonth,g.name,c.total,c.visited,c.absent,c.sick,c.left_early,c.pct??'']);}
+      const total=attCounts(marks);rows.push([state.attYear,state.attMonth,'Все группы',total.total,total.visited,total.absent,total.sick,total.left_early,total.pct??'']);
+      csvDownload(`${prefix}_аналитика.csv`,rows);return;
+    }
+    throw new Error('Неизвестный формат отчёта');
+  }
+  async function createAttendancePresentation(sections) {
+    if(!canAttendAnalyze()||!sections.length)throw new Error('Выберите разделы презентации');
+    const {groups,students,byStudent,marks}=attendanceReportData();
+    const total=attCounts(marks),rank=groups.map(g=>({g,c:attCounts(marks.filter(m=>m.group_id===g.id))})).sort((a,b)=>(b.c.pct??-1)-(a.c.pct??-1));
+    const slide=(title,body,n)=>`<section class="slide"><h2>${esc(title)}</h2>${body}<div class="foot">ФСХК · Посещаемость · ${esc(state.attYear)} · ${n}</div></section>`;
+    const metrics=[['Посещение',`${total.pct??'—'}%`],['Посетили',total.visited],['Не пришли',total.absent],['Больничный',total.sick],['Ушли с занятий',total.left_early]];
+    const pages=[];
+    if(sections.includes('summary'))pages.push(slide('Общие показатели',`<div class="metrics">${metrics.map(([label,n])=>`<div class="metric"><strong>${esc(n)}</strong><span>${esc(label)}</span></div>`).join('')}</div><p>Период: ${esc(monthName(state.attMonth))}. Процент рассчитан по сделанным отметкам учебных дней.</p>`,pages.length+2));
+    if(sections.includes('groups'))pages.push(slide('Посещаемость по группам',rank.map(({g,c})=>`<div class="bar"><b style="min-width:100px">${esc(g.name)}</b><span class="track"><span class="fill" style="display:block;width:${c.pct??0}%"></span></span><strong>${c.pct??'—'}%</strong><span>${c.visited}/${c.total}</span></div>`).join('')||'<p>Отметок пока нет.</p>',pages.length+2));
+    if(sections.includes('trend')){
+      const months=Array.from({length:12},(_,i)=>shiftMonth(yearBounds(state.attYear)[0],i));
+      pages.push(slide('Динамика за учебный год',months.map(month=>{const c=attFromSummary(attendanceStore().summary.filter(r=>r.month===month&&groups.some(g=>g.id===r.group_id)));return `<div class="bar"><b style="min-width:110px">${esc(monthName(month))}</b><span class="track"><span class="fill" style="display:block;width:${c.pct??0}%"></span></span><strong>${c.pct??'—'}%</strong></div>`;}).join(''),pages.length+2));
+    }
+    for(const [key,title,kind] of [['left','Пришли и ушли с занятий','left_early'],['exceptions','Отсутствующие по фамилии','absent']])if(sections.includes(key)){
+      const rows=marks.filter(m=>m.status===kind).sort((a,b)=>b.day.localeCompare(a.day)).slice(0,18);
+      pages.push(slide(title,`<table><thead><tr><th>Дата</th><th>Группа</th><th>ФИО</th></tr></thead><tbody>${rows.map(m=>`<tr><td>${esc(m.day)}</td><td>${esc(groups.find(g=>g.id===m.group_id)?.name||'')}</td><td>${esc(byStudent.get(m.student_id)?.full_name||'')}</td></tr>`).join('')||'<tr><td colspan="3">Нет записей</td></tr>'}</tbody></table>${marks.filter(m=>m.status===kind).length>18?'<p>Показаны 18 последних записей. Полный список доступен в CSV.</p>':''}`,pages.length+2));
+    }
+    const cover=`<section class="slide active"><h1>ФСХК · Посещаемость</h1><p>Учебный год ${esc(state.attYear)}</p><p>${esc(monthName(state.attMonth))} · групп: ${groups.length} · студентов в списках: ${students.length}</p><div class="metrics"><div class="metric"><strong>${total.pct??'—'}%</strong><span>Посещение по внесённым отметкам</span></div><div class="metric"><strong>${total.left_early}</strong><span>Пришли и ушли с занятий</span></div></div><div class="foot">Федоровский сельскохозяйственный колледж · 1</div></section>`;
+    const script=`let i=0;const s=[...document.querySelectorAll('.slide')];function show(n){i=Math.max(0,Math.min(s.length-1,n));s.forEach((x,k)=>x.classList.toggle('active',k===i));document.querySelector('#num').textContent=(i+1)+' / '+s.length}document.querySelector('#prev').onclick=()=>show(i-1);document.querySelector('#next').onclick=()=>show(i+1);onkeydown=e=>{if(['ArrowRight','PageDown',' '].includes(e.key))show(i+1);if(['ArrowLeft','PageUp'].includes(e.key))show(i-1)}`;
+    const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ФСХК — посещаемость</title><style>${presentationStyle}${presentationComfort}</style></head><body>${cover}${pages.join('')}<div class="controls"><button id="prev">← Назад</button><span id="num">1 / ${pages.length+1}</span><button id="next">Вперёд →</button><button onclick="window.print()">Печать / PDF</button></div><script>${script}</script></body></html>`;
+    blobDownload(`ФСХК_презентация_посещаемости_${state.attMonth}.html`,new Blob([html],{type:'text/html;charset=utf-8'}));
+    state.modal=null;render();flash('Презентация скачана. Откройте HTML-файл в браузере.');
+  }
+
+  async function handleAction(node, clickEvent) {
+    const action = node.dataset.action, id = node.dataset.id;
+    if (action === 'toggle-text') { state.largeText = !state.largeText; localStorage.setItem('fshk-large-text', state.largeText ? '1' : '0'); render(); return; }
+    if (action === 'voice-toggle') return playVoice(id);
+    if (action === 'voice-seek') return seekVoice(id, clickEvent, node);
+    if (action === 'month-toggle') {
+      const value = node.dataset.month, found = state.collapsedMonths.indexOf(value);
+      if (found < 0) state.collapsedMonths.push(value); else state.collapsedMonths.splice(found, 1);
+      localStorage.setItem('fshk-folded-months', JSON.stringify(state.collapsedMonths)); render(); return;
+    }
+    if (action === 'toggle-month-groups') { state.groupByMonth = !state.groupByMonth; localStorage.setItem('fshk-task-groups', state.groupByMonth ? '1' : '0'); render(); return; }
+    if (action === 'chart-page') { state.chartPage += Number(node.dataset.step) || 0; render(); return; }
+    if (action === 'chart-task') { if (!task(id)) throw new Error('Доступ к подробностям поручения ограничен'); state.modal = { type: 'chart', id }; render(); return; }
+    if (action === 'office-close') { closeOffice(); return; }
+    if (action === 'office-open') return openOffice(id);
+    if (action === 'office-create') return createOfficeDocument(id,node.dataset.kind);
+    if (action === 'office-demo-save') return saveOfficeDemo();
+    if (action === 'office-version-download') return downloadOfficeVersion(id,Number(node.dataset.version));
+    if (action === 'office-history') { if(state.modal?.type==='office-demo'&&!closeOffice()) return; if(!demo) await loadData(); state.modal={type:'office-history',id}; render(); return; }
+    if (action === 'office-add-paragraph') { state.officeDraft.paragraphs.push(''); state.officeDraft.dirty=true; render(); return; }
+    if (action === 'office-add-row') { const sheet=state.officeDraft.sheets[state.officeDraft.sheet||0]; sheet.rows=Math.min(150,sheet.rows+1); state.officeDraft.dirty=true; render(); return; }
+    if (action === 'office-add-column') { const sheet=state.officeDraft.sheets[state.officeDraft.sheet||0]; sheet.cols=Math.min(26,sheet.cols+1); state.officeDraft.dirty=true; render(); return; }
+    if (action === 'close-modal' || action === 'close-backdrop') { if (action === 'close-backdrop' && node !== clickEvent.target) return; if(state.modal?.type?.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); state.modal = null; state.pendingFiles = []; render(); return; }
+    if (['create-task', 'edit-task', 'task-detail', 'submit-open', 'review-open', 'new-user', 'edit-user', 'new-group', 'edit-group', 'chat-new', 'import-open'].includes(action)) stopRecording(true);
+    if (action === 'create-task') { state.pendingFiles = []; state.modal = { type: 'task' }; render(); return; }
+    if (action === 'edit-task') { state.pendingFiles = []; state.modal = { type: 'task', id }; render(); return; }
+    if (action === 'task-detail') { state.modal = { type: 'detail', id }; render(); return; }
+    if (action === 'submit-open') { state.pendingFiles = []; state.modal = { type: 'submit', id }; render(); return; }
+    if (action === 'review-open') { state.pendingFiles = []; state.modal = { type: 'review', id }; render(); return; }
+    if (action === 'review-decide') { if (state.recordingTarget === 'modal') await stopRecording(false); return reviewResult($('review-form'), node.dataset.decision); }
+    if (action === 'task-state') return taskState(id, node.dataset.state);
+    if (action === 'new-user') { state.modal = { type: 'user' }; render(); return; }
+    if (action === 'edit-user') { state.modal = { type: 'user', id }; render(); return; }
+    if (action === 'user-active') return setUserActive(id, node.dataset.active === 'true');
+    if (action === 'reset-password') return resetPassword(id);
+    if (action === 'att-open-group') { const g=data.groups.find(x=>x.id===id);if(!g||!canAttend())throw new Error('Группа недоступна');state.attYear=g.academic_year;state.attGroup=id;state.view='attendance';state.attMonth=inYear(localDay(),g.academic_year)?localDay().slice(0,7):yearBounds(g.academic_year)[0];state.attDay=state.attMonth+'-01';await loadAttendanceData();render();return; }
+    if (action === 'att-month-step') { const next=shiftMonth(state.attMonth,Number(node.dataset.step));if(next<yearBounds(state.attYear)[0]||next>yearBounds(state.attYear)[1])return;state.attMonth=next;state.attDay=next+'-01';await loadAttendanceData();render();return; }
+    if (action === 'att-day') {state.attDay=node.dataset.day;render();return;}
+    if (action === 'att-student-open') {const s=id?attendanceStore().students.find(x=>x.id===id):null;if(!canEditAttendance(s?.group_id||state.attGroup))throw new Error('Нет доступа к группе');state.modal={type:'att-student',id};render();return;}
+    if (action === 'att-student-remove') return removeAttendanceStudent(id);
+    if (action === 'att-notes-open') {const s=attendanceStore().students.find(x=>x.id===id);if(!s||!canAttend())throw new Error('Студент недоступен');state.modal={type:'att-notes',id};render();return;}
+    if (action === 'att-mark') return markAttendanceStudent(id,node.dataset.status);
+    if (action === 'att-bulk-present') return bulkAttendancePresent(id);
+    if (action === 'att-holidays-open') {state.attHolidayDays=attendanceStore().holidays.filter(h=>h.group_id===state.attGroup&&h.day.startsWith(state.attMonth)).map(h=>h.day);state.modal={type:'att-holidays'};render();return;}
+    if (action === 'att-import-open') {state.attImportRows=null;state.modal={type:'att-import'};render();return;}
+    if (action === 'att-import-run') return importAttendanceStudents();
+    if (action === 'assign-curator-open') {state.modal={type:'att-curators',id};render();return;}
+    if (action === 'att-assign-save'||action === 'att-assign-remove') return assignAttendanceCurator(id,action==='att-assign-save'?$('att-curator-person')?.value:node.dataset.user,action==='att-assign-save');
+    if (action === 'att-export') return exportAttendance(node.dataset.kind);
+    if (action === 'att-presentation-open') {state.modal={type:'att-presentation'};render();return;}
+    if (action === 'new-group') { state.modal = { type: 'group' }; render(); return; }
+    if (action === 'edit-group') { state.modal = { type: 'group', id }; render(); return; }
+    if (action === 'delete-group') {
+      const hasStudents=demo?(data.students||[]).some(s=>s.group_id===id):!!(await list('students',`select=id&group_id=eq.${id}&limit=1`)).length;
+      if (!window.confirm(hasStudents?'Перенести группу в архив? Ведомости и отметки сохранятся.':'Удалить пустую группу и связи с кураторами?')) return;
+      if (demo) { if(hasStudents)data.groups.find(g=>g.id===id).active=false;else{data.groups=data.groups.filter(g=>g.id!==id);data.groupCurators=data.groupCurators.filter(g=>g.group_id!==id);} }
+      else if(hasStudents)await rest('study_groups','PATCH',{active:false},`id=eq.${id}`);
+      else await rest('study_groups', 'DELETE', undefined, `id=eq.${id}`);
+      state.modal = null; await reload(); flash(hasStudents?'Группа перенесена в архив':'Пустая группа удалена'); return;
+    }
+    if (action === 'direct-chat') return startDirect(id, state.chatMini && state.view !== 'chat');
+    if (action === 'chat-new') { state.modal = { type: 'chat-new' }; render(); return; }
+    if (action === 'chat-new-start') return startDirect($('chat-person')?.value);
+    if (action === 'chat-select') { stopRecording(true); stopVoice(); return selectChat(id); }
+    if (action === 'mini-chat') { if (state.chatMini) { stopRecording(true); state.chatPicker=false; } state.chatMini = !state.chatMini; if (state.chatMini) await markChatRead(); render(); return; }
+    if (action === 'chat-picker') { state.chatPicker=!state.chatPicker; state.chatPickerSearch=''; render(); if(state.chatPicker) $('chat-picker-search')?.focus(); return; }
+    if (action === 'chat-readers') { state.modal={type:'chat-readers',id}; render(); return; }
+    if (action === 'message-readers') { state.modal={type:'message-readers',id}; render(); return; }
+    if (action === 'message-edit') { const msg=(data.messages||[]).find(m=>m.id===id); if(msg?.sender_id!==me().id||msg.deleted_at) throw new Error('Изменить можно только своё сообщение'); state.modal={type:'message-edit',id}; render(); return; }
+    if (action === 'message-delete') return deleteMessage(id);
+    if (action === 'open-file') return openAttachment(id);
+    if (action === 'remove-file') return removeAttachment(id);
+    if (action === 'record') return recordAudio(node.dataset.target);
+    if (action === 'import-open') { state.importRows = null; state.modal = { type: 'import' }; render(); return; }
+    if (action === 'import-run') return runImport();
+    if (action === 'copy-credential') { const c = state.modal; await navigator.clipboard.writeText(`Логин: ${c.login}\nПароль: ${c.password}`); flash('Данные скопированы'); return; }
+    if (action === 'export-assignments') return exportReport('assignments');
+    if (action === 'export-rating') return exportReport('rating');
+    if (action === 'export-metrics') return exportReport('metrics');
+    if (action === 'export-chart') return exportReport('chart');
+    if (action === 'notifications') { state.notifyOpen = !state.notifyOpen; render(); return; }
+    if (action === 'notification') {
+      stopRecording(true);
+      const n = data.notifications.find(x => x.id === id); if (!n) return;
+      if (demo) n.read_at = new Date().toISOString(); else await rpc('mark_notifications', { p_ids: [id] });
+      state.notifyOpen = false;
+      if (n.task_id) { state.view = 'tasks'; state.modal = { type: 'detail', id: n.task_id }; }
+      else if (n.conversation_id) { state.view = 'chat'; state.selectedChat = n.conversation_id; }
+      await reload(); return;
+    }
+    if (action === 'signout') {
+      if (demo) { flash('Для просмотра другой роли выберите сотрудника в верхней панели.'); return; }
+      await request('/auth/v1/logout', { method: 'POST' }).catch(() => undefined);
+      resetSession(); render(); return;
+    }
+  }
+  document.addEventListener('click', async e => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { try { if(state.modal?.type?.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); state.view = nav.dataset.nav; state.modal = null; state.notifyOpen = false; state.chatPicker=false; state.pendingFiles = []; if (state.view==='chat') await markChatRead(); if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData(); render(); } catch(err){flash(err.message||'Не удалось открыть раздел',true);} return; }
+    const filter = e.target.closest('[data-filter]');
+    if (filter) { state.taskFilter = filter.dataset.filter; render(); return; }
+    const node = e.target.closest('[data-action]');
+    if (node && !state.busy) {
+      try { state.busy = true; await handleAction(node, e); } catch (err) { flash(err.message || 'Ошибка действия', true); } finally { state.busy = false; }
+    }
+  });
+  document.addEventListener('submit', async e => {
+    const form = e.target; if (!form.id && !form.dataset.chatForm) return;
+    e.preventDefault(); if (state.busy) return;
+    try {
+      state.busy = true;
+      if (state.recordingTarget === (form.dataset.chatForm ? 'chat' : 'modal')) await stopRecording(false);
+      if (form.id === 'login-form') { const d = new FormData(form); await login(String(d.get('email') || ''), String(d.get('password') || '')); render(); flash('Добро пожаловать!'); }
+      else if (form.id === 'task-form') await createTask(form);
+      else if (form.id === 'message-edit-form') await saveMessage(form);
+      else if (form.id === 'submission-form') await submitResult(form);
+      else if (form.id === 'user-form') await saveUser(form);
+      else if (form.id === 'group-form') await saveGroup(form);
+      else if (form.id === 'att-student-form') await saveAttendanceStudent(form);
+      else if (form.id === 'att-holidays-form') await saveAttendanceHolidays(form);
+      else if (form.id === 'att-note-form') await saveAttendanceNote(form);
+      else if (form.id === 'att-presentation-form') await createAttendancePresentation(new FormData(form).getAll('section'));
+      else if (form.id === 'profile-form') {
+        const d = new FormData(form);
+        if (demo) { data.me.position = String(d.get('position') || ''); data.privateProfile = { birthday: d.get('birthday') || null, address: d.get('address') || '', phone: d.get('phone') || '', recovery_email: d.get('recovery_email') || '' }; data.privateProfiles ||= {}; data.privateProfiles[data.me.id] = data.privateProfile; }
+        else await rpc('update_my_profile', { p_position: d.get('position'), p_birthday: d.get('birthday') || null, p_address: d.get('address'), p_phone: d.get('phone'), p_recovery_email: d.get('recovery_email') });
+        await reload(); flash('Профиль сохранён');
+      }
+      else if (form.id === 'settings-analytics') {
+        const chosen = new FormData(form).getAll('stats');
+        if (demo) data.settings.analytics_roles = chosen;
+        else await rpc('set_analytics_roles', { p_roles: chosen });
+        await reload(); flash('Доступ к статистике обновлён');
+      }
+      else if (form.id === 'presentation-form') await makePresentation(new FormData(form).getAll('sections'));
+      else if (form.dataset.chatForm) await sendChat(form);
+    } catch (err) { flash(err.message || 'Не удалось сохранить', true); }
+    finally { state.busy = false; }
+  });
+  document.addEventListener('change', async e => {
+    const target = e.target;
+    try {
+      if (target.id === 'period-select') { state.period = target.value; state.chartPage = 0; render(); }
+      else if (target.id === 'att-year') {state.attYear=target.value;state.attMonth=inYear(state.attMonth+'-01',state.attYear)?state.attMonth:yearBounds(state.attYear)[0];state.attDay=state.attMonth+'-01';state.attGroup=null;state.attAnalyticsGroup='all';await loadAttendanceData();render();}
+      else if (target.id === 'att-group') {state.attGroup=target.value;await loadAttendanceData();render();}
+      else if (target.id === 'att-analytics-group') {state.attAnalyticsGroup=target.value;render();}
+      else if (target.id === 'att-month') {if(!inYear(target.value+'-01',state.attYear)){flash('Выберите месяц учебного года',true);render();return;}state.attMonth=target.value;state.attDay=state.attMonth+'-01';await loadAttendanceData();render();}
+      else if (target.id === 'att-day-select') {if(!target.value.startsWith(state.attMonth))throw new Error('Выберите день выбранного месяца');state.attDay=target.value;render();}
+      else if (target.id === 'att-status-filter') {state.attStatusFilter=target.value;render();}
+      else if (target.dataset?.attLine) {state.attLines[target.dataset.attLine]=target.checked;render();}
+      else if (target.id === 'att-import-file') {if(!target.files[0])return;state.attImportRows=parseStudentCSV(await target.files[0].text());render();}
+      else if (target.dataset?.chartGroup) {
+        const group = target.dataset.chartGroup === 'trend' ? state.chartLines : state.taskChartLines;
+        if (Object.hasOwn(group, target.dataset.chartKey)) group[target.dataset.chartKey] = target.checked;
+        render();
+      }
+      else if (target.id === 'task-sort') { state.taskSort = target.value; localStorage.setItem('fshk-task-sort', target.value); render(); }
+      else if (target.id === 'month-basis') { state.monthBasis = target.value; state.monthFilter = ''; localStorage.setItem('fshk-month-basis', target.value); render(); }
+      else if (target.id === 'task-month-filter') { state.monthFilter = target.value; render(); }
+      else if (target.id === 'office-sheet-select') { state.officeDraft.sheet=Number(target.value)||0; render(); }
+      else if (target.id === 'demo-role') { if(state.modal?.type?.startsWith('office')&&!closeOffice()) {target.value=me().id;return;} stopRecording(true); stopVoice(); data.me = data.profiles.find(p => p.id === target.value); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.modal = null; state.pendingFiles = []; state.chatFiles = []; state.selectedChat = data.conversations.find(c => c.kind === 'channel' && !c.target_role)?.id; state.view = 'dashboard'; saveDemo(); render(); }
+      else if (target.id === 'modal-files') { state.pendingFiles.push(...target.files); updatePendingFiles('modal'); target.value = ''; }
+      else if (target.hasAttribute('data-chat-files')) { state.chatFiles.push(...target.files); updatePendingFiles('chat'); target.value = ''; }
+      else if (target.id === 'import-csv') { state.importRows = parseCSV(await target.files[0].text()); render(); }
+      else if (target.dataset.importRole !== undefined) { const scroller = document.querySelector('.import-scroll'); const top = scroller?.scrollTop; state.importRows[Number(target.dataset.importRole)].role = target.value; render(); document.querySelector('.import-scroll')?.scrollTo(0, top || 0); }
+      else if (target.id === 'allow-director') { if (demo) data.settings.allow_director_assignments = target.checked; else await rpc('set_director_assignments', { p_enabled: target.checked }); await reload(); flash('Настройка сохранена'); }
+    } catch (err) { flash(err.message || 'Ошибка чтения файла', true); }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'task-search') { state.search = e.target.value; const pos = e.target.selectionStart; render(); const field = $('task-search'); field?.focus(); field?.setSelectionRange(pos, pos); }
+    if (e.target.id === 'att-query') {state.attQuery=e.target.value;const pos=e.target.selectionStart;render();const field=$('att-query');field?.focus();field?.setSelectionRange(pos,pos);}
+    if (e.target.id === 'chat-picker-search') { state.chatPickerSearch=e.target.value; const pos=e.target.selectionStart; render(); const field=$('chat-picker-search'); field?.focus(); field?.setSelectionRange(pos,pos); }
+    if (e.target.dataset?.officeParagraph !== undefined && state.officeDraft?.kind==='word') { state.officeDraft.paragraphs[Number(e.target.dataset.officeParagraph)]=e.target.value; state.officeDraft.dirty=true; }
+    if (e.target.dataset?.officeCell && state.officeDraft?.kind==='sheet') { state.officeDraft.sheets[state.officeDraft.sheet||0].cells[e.target.dataset.officeCell]=e.target.value; state.officeDraft.dirty=true; }
+    if (e.target.matches('.chat-compose textarea')) state.chatDraft = e.target.value;
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.chart-point')) { e.preventDefault(); e.target.click(); }
+    if (e.key === 'Escape' && state.modal) { if(state.modal.type.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); state.modal = null; state.pendingFiles = []; render(); }
+  });
+
+  async function boot() {
+    if (demo) { initDemo(); render(); return; }
+    if (!/^https:\/\//.test(base) || !key) { el.innerHTML = '<div class="boot">Проверьте URL и ключ проекта в config.js.</div>'; return; }
+    try {
+      session = JSON.parse(localStorage.getItem('fshk-session') || 'null');
+      if (session) {await loadData();await ensureSchoolYear();if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();}
+    } catch (e) { resetSession(); flash(e.message || 'Войдите снова', true); }
+    render();
+    setInterval(async () => {
+      if (!session || document.hidden || state.busy || state.modal || state.recorder || document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
+      try { await loadData(); if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();if(state.view==='chat'||state.chatMini) await markChatRead(); render(); } catch (e) { if (String(e.message).includes('Сеанс')) { resetSession(); render(); } }
+    }, 30000);
+  }
+  boot();
+})();
