@@ -156,6 +156,15 @@
 .att-holiday-check span{line-height:1}
 .att-holiday-check:has(input:checked){background:#afbfc9;border-color:#526a79;color:#17283c}
 
+/* Группа и календарь визуально разделены, чтобы их не спутать при выборе. */
+.att-selectors .att-group-picker{min-width:min(100%,215px);color:#193a56}
+.att-group-picker .filter{width:100%;min-width:215px;border:2px solid #658aa3;background:#f4f8fa;font-weight:800;color:#17283c}
+.att-calendar-card{border:2px solid #9eb5c3}
+.att-calendar-caption{margin:0 0 8px;color:#28445c;font-size:13px;line-height:1.3}
+.att-calendar-caption strong{font-weight:800;color:#173f60}
+.user-pill>span{min-width:0;flex:1 1 auto;text-align:left}
+.user-pill b,.sidebar-bottom b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
 html.large-text .button{min-height:40px}
 html.large-text .att-status{min-height:38px}
 @media(max-width:900px){.att-main{grid-template-columns:1fr}.att-main>.card:first-child{position:static}.view-chat .chat-layout{grid-template-columns:minmax(150px,190px) minmax(0,1fr)}}
