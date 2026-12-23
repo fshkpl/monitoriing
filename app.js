@@ -695,7 +695,7 @@
     }).join('')}</div>`;
     return `<div class="chat-layout ${mini?'chat-compact':''}">${navigation}<div class="chat-screen"><div class="chat-header">${chatPartnerId(c) ? avatar(chatPartnerId(c)) : ''}<span>${esc(chatTitle(c))}${c?.kind === 'channel' ? `<small class="quiet" style="display:block;font-weight:400">${c.target_role ? 'Групповой чат' : 'Сообщения для всех сотрудников'}</small>` : chatPartnerId(c) ? `<small class="quiet" style="display:block;font-weight:400">${isOnline(profile(chatPartnerId(c))) ? 'В сети' : 'Не в сети'}</small>` : ''}</span>${c?`<button class="button small" data-action="chat-readers" data-id="${esc(c.id)}" title="Кто открывал чат">${ico('eye',15)} Просмотры</button>`:''}</div>
       <div class="chat-messages" id="${mini ? 'mini-messages' : 'chat-messages'}" data-conversation="${esc(c?.id || '')}">${msgs.length ? msgs.map(m => { const voiceOnly = !m.deleted_at && !m.body.trim() && (data.attachments || []).some(a => a.context === 'chat' && a.message_id === m.id && isVoice(a)); const readers=chatReaders(c,m).length; return `<div class="message ${m.sender_id === me().id ? 'mine' : ''} ${voiceOnly ? 'voice-message' : ''} ${m.deleted_at?'deleted-message':''}">${m.deleted_at?`<em>Сообщение удалено</em>`:`${voiceOnly ? '' : `<div class="message-author">${avatar(m.sender_id, 'avatar-small')}<span class="sender">${esc(profile(m.sender_id).full_name)}</span></div>`}${m.body ? `<div class="message-text">${linkify(m.body)}</div>` : ''}${fileLinks('chat', m.id)}`}<div class="message-foot"><span class="when">${fmtTime(m.created_at)}${m.edited_at&&!m.deleted_at?' · изменено':''}</span>${m.deleted_at ? '' : reactionStrip('message', m.id)}<button data-action="message-readers" data-id="${esc(m.id)}" title="Кто просмотрел сообщение">${ico('eye',13)} ${readers}</button>${m.sender_id===me().id&&!m.deleted_at?`<details class="message-tools"><summary title="Действия с сообщением" aria-label="Действия с сообщением">⋯</summary><div class="message-tools-menu"><button data-action="message-edit" data-id="${esc(m.id)}">Изменить</button><button data-action="message-delete" data-id="${esc(m.id)}">Удалить</button></div></details>`:''}</div></div>`; }).join('') : `<div class="empty">Напишите первое сообщение.</div>`}</div>
-      ${c ? `<form class="chat-compose" data-chat-form="${esc(c.id)}"><label class="button small" title="Прикрепить файл">${ico('paperclip', 17)}<input type="file" data-chat-files multiple></label>${recordingButton('chat')}<textarea name="body" rows="1" placeholder="Сообщение..." aria-label="Сообщение">${esc(state.chatDraft)}</textarea><button class="button primary" title="Отправить">${ico('send', 16)}</button></form><div class="voice-draft" data-chat-draft ${state.chatFiles.length ? '' : 'hidden'}>${state.chatFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.chatFiles))}` : ''}</div>` : ''}</div></div>`;
+      ${c ? `<form class="chat-compose" data-chat-form="${esc(c.id)}"><label class="button small" title="Прикрепить файл">${ico('paperclip', 17)}<input type="file" data-chat-files multiple></label>${recordingButton('chat')}<textarea name="body" rows="1" placeholder="Сообщение..." aria-label="Сообщение" title="Enter — отправить; Ctrl+Enter — новая строка">${esc(state.chatDraft)}</textarea><button class="button primary" type="submit" title="Отправить">${ico('send', 16)}</button></form>${mini ? '' : '<div class="chat-shortcut-hint">Enter — отправить · Ctrl+Enter — новая строка</div>'}<div class="voice-draft" data-chat-draft ${state.chatFiles.length ? '' : 'hidden'}>${state.chatFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.chatFiles))}` : ''}</div>` : ''}</div></div>`;
   }
   function chatView() { return `<div class="page-title"><div><h2>Чат колледжа ${chatUnread() ? `<span class="page-unread">${chatUnread()} новых</span>` : ''}</h2><p>Личные сообщения, групповые каналы, файлы и голосовые</p></div><button class="button" data-action="chat-new">${ico('plus', 15)} Личный диалог</button></div><div class="card chat-layout-wrap">${chatUI()}</div>`; }
   function notificationPopup() {
@@ -793,7 +793,8 @@
   }
   function attendanceHolidaysForm(g) {
     const set=new Set(state.attHolidayDays);
-    return modalFrame('Выходные дни',`${g.name} · ${monthName(state.attMonth)} · выберите любые числа`, `<form id="att-holidays-form"><p class="quiet">Серые дни не попадают в аналитику. Снимите галочку, чтобы вернуть учебный день. Уже внесённые отметки сохранятся и снова будут учтены.</p><div class="att-holiday-grid">${Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`;return `<label class="att-holiday-check"><input type="checkbox" name="holiday" value="${day}" ${set.has(day)?'checked':''}>${i+1}</label>`;}).join('')}</div><div class="modal-actions"><button class="button primary">Сохранить выходные</button></div></form>`);
+    const prefix=(new Date(`${state.attMonth}-01T12:00:00Z`).getUTCDay()+6)%7;
+    return modalFrame('Выходные дни',`${g.name} · ${monthName(state.attMonth)} · выберите день недели и число`, `<form id="att-holidays-form"><p class="quiet">Отметьте дни, которые нужно сделать серыми выходными. Они не входят в аналитику; снятая галочка возвращает учебный день. Уже внесённые отметки сохраняются.</p><div class="att-holiday-grid" role="group" aria-label="Календарь выходных на ${esc(monthName(state.attMonth))}">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(name=>`<span class="att-holiday-weekday">${name}</span>`).join('')}${'<span class="att-holiday-empty" aria-hidden="true"></span>'.repeat(prefix)}${Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,caption=fmt(day+'T12:00:00Z',{weekday:'long',day:'numeric',month:'long'});return `<label class="att-holiday-check" title="${esc(caption)}"><input type="checkbox" name="holiday" value="${day}" aria-label="${esc(caption)} — выходной" ${set.has(day)?'checked':''}><span>${i+1}</span></label>`;}).join('')}</div><div class="modal-actions"><button class="button primary">Сохранить выходные</button></div></form>`);
   }
   function attendanceImportForm() {
     const rows=state.attImportRows||[],counts=new Map(); rows.forEach(r=>counts.set(r.group,(counts.get(r.group)||0)+1));
@@ -1411,6 +1412,7 @@
   async function sendChat(form) {
     const body = String(new FormData(form).get('body') || '').trim(), files = state.chatFiles.slice(), cid = form.dataset.chatForm;
     if (!body && !files.length) return;
+    const focusComposer = () => { if ((state.view === 'chat' || state.chatMini) && state.selectedChat === cid) document.querySelector?.('.chat-compose textarea')?.focus({ preventScroll: true }); };
     const staged = !demo && files.length ? await stageFiles(files) : null;
     let id;
     try {
@@ -1426,10 +1428,12 @@
       state.chatFiles = files.slice(e.uploadedCount || 0);
       state.chatDraft = body;
       await reload();
+      focusComposer();
       throw new Error(`Сообщение отправлено без части вложений: ${e.message}`);
     }
     state.chatFiles = []; state.chatDraft = '';
     await reload();
+    focusComposer();
   }
   function updateRecordIndicators() {
     for (const button of document.querySelectorAll?.('[data-action="record"]') || []) {
@@ -1846,6 +1850,21 @@
     if (e.target.matches('.chat-compose textarea')) state.chatDraft = e.target.value;
   });
   document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches?.('.chat-compose textarea') && !e.isComposing && e.keyCode !== 229) {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        const field=e.target,start=field.selectionStart,end=field.selectionEnd;
+        if (typeof field.setRangeText === 'function') field.setRangeText('\n',start,end,'end');
+        else field.value=field.value.slice(0,start)+'\n'+field.value.slice(end);
+        state.chatDraft=field.value;
+        return;
+      }
+      if (!e.shiftKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (!state.busy) e.target.form?.requestSubmit();
+        return;
+      }
+    }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.chart-point')) { e.preventDefault(); e.target.click(); }
     if (e.key === 'Escape' && state.modal) { if(state.modal.type.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); state.modal = null; state.pendingFiles = []; render(); }
   });
