@@ -138,8 +138,27 @@
 .mini-panel .mini-destination{padding:5px 7px}
 .mini-panel .chat-header{padding:5px 7px}
 
+/* Вся страница чата помещается в окно; прокручивается история, а поле ввода остаётся внизу. */
+.main.view-chat{display:flex;flex-direction:column;height:100dvh;max-height:100dvh;min-height:0;overflow:hidden;padding-bottom:10px}
+.view-chat .topbar,.view-chat .page-title,.view-chat .demo-banner{flex:0 0 auto}
+.view-chat .chat-layout-wrap{flex:1 1 0;min-height:0;overflow:hidden}
+.view-chat .chat-layout{height:100%;min-height:0;max-height:none}
+.chat-screen{min-height:0;overflow:hidden}
+.chat-messages{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.chat-header,.chat-compose,.chat-shortcut-hint,.voice-draft{flex:0 0 auto}
+.chat-shortcut-hint{padding:1px 9px 4px;text-align:right;color:#40566d;background:#e7edf1;font-size:11px;line-height:1.25}
+
+/* Первый день месяца стоит под правильным днём недели. */
+.att-holiday-grid{gap:5px}
+.att-holiday-weekday{display:grid;place-items:center;min-width:0;padding:4px 0;border-radius:6px;background:#dce6eb;color:#203b54;font-size:13px;font-weight:800}
+.att-holiday-empty{min-height:42px}
+.att-holiday-check{min-width:0;min-height:44px;gap:2px;font-size:14px}
+.att-holiday-check span{line-height:1}
+.att-holiday-check:has(input:checked){background:#afbfc9;border-color:#526a79;color:#17283c}
+
 html.large-text .button{min-height:40px}
 html.large-text .att-status{min-height:38px}
 @media(max-width:900px){.att-main{grid-template-columns:1fr}.att-main>.card:first-child{position:static}.view-chat .chat-layout{grid-template-columns:minmax(150px,190px) minmax(0,1fr)}}
 @media(max-width:600px){.main{padding:9px 10px 87px}.hero-compact{justify-content:flex-start}.hero-compact h1{display:none}.hero-compact .hero-actions{width:100%}.hero-compact .glass-tab{font-size:12px;padding:6px}.page-title{align-items:flex-start}.view-tasks .page-title,.view-review .page-title{align-items:flex-start}.task-order-bar .filter{min-width:0;width:100%}.att-selectors label{flex:1 1 130px}.att-selectors .filter{min-width:0;width:100%}.att-student{grid-template-columns:1fr;gap:5px}.att-status-buttons{justify-content:stretch}.att-status{flex:1 1 20%;min-width:0;white-space:normal}.view-chat .chat-layout{grid-template-columns:1fr;height:clamp(650px,calc(100dvh - 115px),840px)}.chat-list{flex:0 0 45px;padding:5px}.chat-entry{min-height:32px}.message{max-width:94%}.message-foot .reaction-strip{gap:1px}.message-foot .reaction-chip{padding:1px 3px}.mini-panel .message{max-width:98%}}
 @media(max-width:380px){.att-status{flex-basis:40%}.message-foot{flex-wrap:wrap}.message-foot .when{margin-right:auto}}
+@media(max-width:600px){.main.view-chat{height:calc(100dvh - 60px);max-height:calc(100dvh - 60px);padding-bottom:8px}.view-chat .chat-layout{height:100%;min-height:0}.att-holiday-grid{gap:3px}.att-holiday-weekday{font-size:11px}.att-holiday-check{min-height:39px;padding:2px;font-size:12px}.att-holiday-empty{min-height:39px}}
