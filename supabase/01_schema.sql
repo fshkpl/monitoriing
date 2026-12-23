@@ -212,6 +212,10 @@ alter table public.notifications enable row level security;
 
 revoke all on all tables in schema public from anon,authenticated;
 grant usage on schema public to authenticated;
+-- На новых проектах Supabase серверная роль может не получать права на новые таблицы автоматически.
+-- manage-user проверяет директора и создаёт профили только с этой ролью.
+grant usage on schema public to service_role;
+grant select,insert,update on public.profiles to service_role;
 grant select on public.profiles,public.app_settings,public.study_groups,public.group_curators,
  public.tasks,public.task_assignments,public.task_events,public.conversations,public.conversation_members,
  public.messages,public.conversation_reads,public.attachments,public.notifications,public.profile_private to authenticated;
