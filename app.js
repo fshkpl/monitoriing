@@ -799,18 +799,49 @@
     return '';
   }
 
-  async function uploadFiles(files, context, id) {
+  const storagePathFor = file => {
+    const ext = String(file.name || '').match(/\.([A-Za-z0-9]{1,12})$/)?.[1].toLowerCase();
+    return `${me().id}/${uid()}${ext ? `.${ext}` : ''}`;
+  };
+  const storageUrl = path => `${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`;
+  async function storeFile(file, path) {
+    if (session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
+    const r = await fetch(storageUrl(path), { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || e.error || 'Не удалось загрузить файл'); }
+  }
+  const removeStoredFile = path => fetch(storageUrl(path), { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined);
+  async function stageFiles(files) {
+    const staged = [];
+    try {
+      for (const file of files) {
+        if (file.size > 52428800) throw new Error(`Файл «${file.name}» больше 50 МБ`);
+        const path = storagePathFor(file);
+        await storeFile(file, path);
+        staged.push({ file, path });
+      }
+      return staged;
+    } catch (e) {
+      await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      throw e;
+    }
+  }
+  async function uploadFiles(files, context, id, staged = null) {
     const added = [];
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
       if (file.size > 52428800) throw new Error(`Файл «${file.name}» больше 50 МБ`);
-      const clean = file.name.replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 90) || 'file';
-      const path = `${me().id}/${uid()}-${clean}`;
+      const path = staged ? staged[index].path : storagePathFor(file);
       const row = { context, task_id: context === 'task' ? id : null, assignment_id: ['submission', 'feedback'].includes(context) ? id : null, message_id: context === 'chat' ? id : null, owner_id: me().id, storage_path: path, file_name: file.name, mime_type: file.type || 'application/octet-stream', file_size: file.size, created_at: new Date().toISOString() };
       if (demo) { row.id = uid(); data.attachments.push(row); demoBlobs.set(row.id, file); await saveDemoBlob(row.id, file); added.push(row.id); continue; }
-      const r = await fetch(`${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.message || e.error || 'Не удалось загрузить файл'); }
-      try { const created = await rest('attachments', 'POST', row); added.push(created[0].id); }
-      catch (e) { await fetch(`${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined); throw e; }
+      try {
+        if (!staged) await storeFile(file, path);
+        const created = await rest('attachments', 'POST', row);
+        added.push(created[0].id);
+      } catch (e) {
+        await removeStoredFile(path);
+        if (staged) await Promise.all(staged.slice(index + 1).map(item => removeStoredFile(item.path)));
+        e.uploadedCount = index;
+        throw e;
+      }
     }
     return added;
   }
@@ -1021,21 +1052,32 @@
     if (!Number.isFinite(due.valueOf()) || due <= new Date()) throw new Error('Укажите будущий срок');
     const files = state.pendingFiles.slice(); let id = existing;
     if (files.some(f => f.size > 52428800)) throw new Error('Размер каждого файла не должен превышать 50 МБ');
-    if (existing) {
-      if (demo) { const t = task(existing); Object.assign(t, { title, description, due_at: due.toISOString(), revision: t.revision + 1, updated_at: new Date().toISOString() }); addEvent(t.id, null, 'edited', 'Изменено поручение'); }
-      else await rpc('edit_task', { p_task: existing, p_title: title, p_description: description, p_due_at: due.toISOString() });
-    } else {
-      const targets = d.getAll('target'); const recipients = d.getAll('recipient');
-      const selected = data.profiles.filter(p => p.active && (recipients.includes(p.id) || targets.includes(p.role) || targets.includes('all') || (targets.includes('curator') && p.is_curator)) && (p.role !== 'director' || (data.settings.allow_director_assignments && p.id !== me().id)));
-      if (!selected.length) throw new Error('Выберите хотя бы одного получателя');
-      if (demo) {
-        id = uid(); data.tasks.unshift({ id, title, description, due_at: due.toISOString(), creator_id: me().id, state: 'active', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), revision: 1 });
-        for (const p of selected) { const a = { id: uid(), task_id: id, user_id: p.id, status: 'assigned', submission_note: '', feedback_note: '', updated_at: new Date().toISOString() }; data.assignments.push(a); addNotification(p.id, 'task_new', `Новое поручение: ${title}`, id, a.id); }
-        addEvent(id, null, 'created', `Получателей: ${selected.length}`);
-      } else id = await rpc('create_task', { p_title: title, p_description: description, p_due_at: due.toISOString(), p_recipients: recipients, p_roles: targets.filter(r => r !== 'curator'), p_curators: targets.includes('curator') });
+    const staged = !demo && !existing && files.length ? await stageFiles(files) : null;
+    try {
+      if (existing) {
+        if (demo) { const t = task(existing); Object.assign(t, { title, description, due_at: due.toISOString(), revision: t.revision + 1, updated_at: new Date().toISOString() }); addEvent(t.id, null, 'edited', 'Изменено поручение'); }
+        else await rpc('edit_task', { p_task: existing, p_title: title, p_description: description, p_due_at: due.toISOString() });
+      } else {
+        const targets = d.getAll('target'); const recipients = d.getAll('recipient');
+        const selected = data.profiles.filter(p => p.active && (recipients.includes(p.id) || targets.includes(p.role) || targets.includes('all') || (targets.includes('curator') && p.is_curator)) && (p.role !== 'director' || (data.settings.allow_director_assignments && p.id !== me().id)));
+        if (!selected.length) throw new Error('Выберите хотя бы одного получателя');
+        if (demo) {
+          id = uid(); data.tasks.unshift({ id, title, description, due_at: due.toISOString(), creator_id: me().id, state: 'active', created_at: new Date().toISOString(), updated_at: new Date().toISOString(), revision: 1 });
+          for (const p of selected) { const a = { id: uid(), task_id: id, user_id: p.id, status: 'assigned', submission_note: '', feedback_note: '', updated_at: new Date().toISOString() }; data.assignments.push(a); addNotification(p.id, 'task_new', `Новое поручение: ${title}`, id, a.id); }
+          addEvent(id, null, 'created', `Получателей: ${selected.length}`);
+        } else id = await rpc('create_task', { p_title: title, p_description: description, p_due_at: due.toISOString(), p_recipients: recipients, p_roles: targets.filter(r => r !== 'curator'), p_curators: targets.includes('curator') });
+      }
+    } catch (e) {
+      if (staged) await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      throw e;
     }
-    try { await uploadFiles(files, 'task', id); }
-    catch (e) { state.pendingFiles = []; state.modal = { type: 'detail', id }; await reload(); throw new Error(`Поручение сохранено, но файл не загрузился: ${e.message}`); }
+    try { await uploadFiles(files, 'task', id, staged); }
+    catch (e) {
+      state.pendingFiles = files.slice(e.uploadedCount || 0);
+      state.modal = { type: 'task', id };
+      await reload();
+      throw new Error(`Поручение сохранено без части вложений. Остальные файлы готовы к повторной отправке через «Сохранить изменения»: ${e.message}`);
+    }
     state.pendingFiles = []; state.modal = null; state.view = 'tasks'; await reload(); flash(existing ? 'Поручение обновлено' : 'Поручение отправлено');
   }
   function addEvent(taskId, assignmentId, kind, body) { data.events.unshift({ id: uid(), task_id: taskId, assignment_id: assignmentId, actor_id: me().id, kind, body, created_at: new Date().toISOString() }); }
@@ -1214,12 +1256,23 @@
   async function sendChat(form) {
     const body = String(new FormData(form).get('body') || '').trim(), files = state.chatFiles.slice(), cid = form.dataset.chatForm;
     if (!body && !files.length) return;
+    const staged = !demo && files.length ? await stageFiles(files) : null;
     let id;
-    if (demo) { id = uid(); data.messages.push({ id, conversation_id: cid, sender_id: me().id, body, created_at: new Date().toISOString() }); const c = data.conversations.find(x => x.id === cid); const audience = c.kind === 'direct' ? data.members.filter(m => m.conversation_id === cid).map(m => m.user_id) : data.profiles.filter(p => p.active && (!c.target_role || p.role === 'director' || c.target_role === p.role || (c.target_role === 'curator' && p.is_curator))).map(p => p.id); audience.filter(x => x !== me().id).forEach(x => addNotification(x, 'chat_message', `Новое сообщение в чате: ${chatTitle(c)}`, null, null, cid)); }
-    else { const messages = await rest('messages', 'POST', { conversation_id: cid, sender_id: me().id, body }); id = messages[0].id; }
+    try {
+      if (demo) { id = uid(); data.messages.push({ id, conversation_id: cid, sender_id: me().id, body, created_at: new Date().toISOString() }); const c = data.conversations.find(x => x.id === cid); const audience = c.kind === 'direct' ? data.members.filter(m => m.conversation_id === cid).map(m => m.user_id) : data.profiles.filter(p => p.active && (!c.target_role || p.role === 'director' || c.target_role === p.role || (c.target_role === 'curator' && p.is_curator))).map(p => p.id); audience.filter(x => x !== me().id).forEach(x => addNotification(x, 'chat_message', `Новое сообщение в чате: ${chatTitle(c)}`, null, null, cid)); }
+      else { const messages = await rest('messages', 'POST', { conversation_id: cid, sender_id: me().id, body }); id = messages[0].id; }
+    } catch (e) {
+      if (staged) await Promise.all(staged.map(item => removeStoredFile(item.path)));
+      throw e;
+    }
+    try { await uploadFiles(files, 'chat', id, staged); }
+    catch (e) {
+      state.chatFiles = files.slice(e.uploadedCount || 0);
+      state.chatDraft = body;
+      await reload();
+      throw new Error(`Сообщение отправлено без части вложений: ${e.message}`);
+    }
     state.chatFiles = []; state.chatDraft = '';
-    try { await uploadFiles(files, 'chat', id); }
-    catch (e) { await reload(); throw new Error(`Сообщение отправлено, но файл не загрузился: ${e.message}`); }
     await reload();
   }
   function updateRecordIndicators() {
