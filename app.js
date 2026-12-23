@@ -42,6 +42,14 @@
   };
   const ico = (n, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${glyphs[n] || glyphs.info}</svg>`;
   const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const linkify = value => String(value ?? '').split(/(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi).map(part => {
+    if (!/^(https?:\/\/|www\.)/i.test(part)) return esc(part).replaceAll('\n', '<br>');
+    const match = part.match(/^(.*?)([.,!?;:]+)?$/), address = match?.[1] || part, tail = match?.[2] || '';
+    const href = /^www\./i.test(address) ? `https://${address}` : address;
+    try { const url = new URL(href); if (!['http:', 'https:'].includes(url.protocol)) return esc(part); }
+    catch (_) { return esc(part); }
+    return `<a class="text-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(address)}</a>${esc(tail)}`;
+  }).join('');
   const initials = s => String(s || '?').split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase();
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
   const isoDay = n => new Date(Date.now() + n * 86400000).toISOString();
@@ -67,7 +75,7 @@
 
   let session = null, refreshPromise = null, toastTimer;
   let data = {};
-  const state = { view: 'dashboard', period: 'year', largeText: localStorage.getItem('fshk-large-text') === '1', modal: null, selectedChat: null, chatMini: false, notifyOpen: false, taskFilter: 'all', taskSort: localStorage.getItem('fshk-task-sort') || 'due_asc', groupByMonth: localStorage.getItem('fshk-task-groups') !== '0', monthBasis: localStorage.getItem('fshk-month-basis') || 'due_at', monthFilter: '', collapsedMonths: savedFoldedMonths(), search: '', chartLines: { done: true, onTime: true, overdue: true }, taskChartLines: { approved: true, late: true, review: false }, chartPage: 0, chatPicker: false, chatPickerSearch: '', pendingFiles: [], chatFiles: [], chatDraft: '', recorder: null, recordingTarget: null, recordingStarted: 0, recordingSeconds: 0, recordTimer: null, recordingGeneration: 0, recordCompletion: null, importRows: null, importReport: null, busy: false, playback: null, loadingVoiceId: null, voiceDurations: {}, voiceGeneration: 0 };
+  const state = { view: 'dashboard', period: 'year', largeText: localStorage.getItem('fshk-large-text') === '1', modal: null, selectedChat: null, chatMini: false, notifyOpen: false, taskFilter: 'all', taskSort: localStorage.getItem('fshk-task-sort') || 'due_asc', groupByMonth: localStorage.getItem('fshk-task-groups') !== '0', monthBasis: localStorage.getItem('fshk-month-basis') || 'due_at', monthFilter: '', collapsedMonths: savedFoldedMonths(), search: '', chartLines: { done: true, onTime: true, overdue: true }, taskChartLines: { approved: true, late: true, review: false }, chartPage: 0, chatPicker: false, chatPickerSearch: '', reactionPicker: '', pendingFiles: [], chatFiles: [], chatDraft: '', recorder: null, recordingTarget: null, recordingStarted: 0, recordingSeconds: 0, recordTimer: null, recordingGeneration: 0, recordCompletion: null, importRows: null, importReport: null, busy: false, playback: null, loadingVoiceId: null, voiceDurations: {}, voiceGeneration: 0 };
   state.officeDraft = null;
   Object.assign(state,{attYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attLines:{visited:true,absent:true,sick:true,left_early:true}});
   let officeEditor = null, officeScriptPromise = null;
@@ -81,6 +89,38 @@
   const canAttend=()=>canAttendAnalyze()||myCuratorGroups().size>0;
   const canEditAttendance=id=>['director','administration'].includes(me()?.role)||myCuratorGroups().has(id);
   const unread = () => (data.notifications || []).filter(n => !n.read_at).length;
+  const chatUnread = () => (data.notifications || []).filter(n => n.user_id === me()?.id && n.kind === 'chat_message' && !n.read_at).length;
+  const avatarUrls = new Map();
+  const avatarLoads = new Map();
+  const isOnline = p => !!p?.active && !!p?.last_seen_at && Date.now() - new Date(p.last_seen_at).getTime() < 90000;
+  function avatar(personId, size = '') {
+    const p = profile(personId), path = p.avatar_path || '', source = p.avatar_data || avatarUrls.get(path) || '';
+    return `<span class="person-avatar ${esc(size)}" ${path ? `data-avatar-path="${esc(path)}"` : ''} title="${esc(p.full_name)}${isOnline(p) ? ' · в сети' : ''}"><span class="avatar-initials" ${source ? 'hidden' : ''}>${esc(initials(p.full_name))}</span><img alt="" ${source ? `src="${esc(source)}"` : 'hidden'}><i class="online-dot ${isOnline(p) ? 'online' : ''}" aria-label="${isOnline(p) ? 'В сети' : 'Не в сети'}"></i></span>`;
+  }
+  async function hydrateAvatars() {
+    if (demo || !session) return;
+    const paths = [...new Set([...document.querySelectorAll('[data-avatar-path]')].map(node => node.dataset.avatarPath))].filter(path => path && !avatarUrls.has(path));
+    await Promise.all(paths.map(path => {
+      if (avatarLoads.has(path)) return avatarLoads.get(path);
+      const user = session?.user?.id;
+      const loading = (async () => {
+      try {
+        if (session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
+        const url = `${base}/storage/v1/object/authenticated/college-avatars/${path.split('/').map(encodeURIComponent).join('/')}`;
+        const response = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } });
+        if (!response.ok || session?.user?.id !== user) return;
+        avatarUrls.set(path, URL.createObjectURL(await response.blob()));
+        for (const node of document.querySelectorAll('[data-avatar-path]')) if (node.dataset.avatarPath === path) {
+          node.querySelector('.avatar-initials').hidden = true;
+          const img = node.querySelector('img'); img.src = avatarUrls.get(path); img.hidden = false;
+        }
+      } catch (_) { /* На миграции старый аватар может отсутствовать. */ }
+      finally { avatarLoads.delete(path); }
+      })();
+      avatarLoads.set(path, loading);
+      return loading;
+    }));
+  }
   const task = id => (data.tasks || []).find(t => t.id === id);
   const assignment = id => (data.assignments || []).find(a => a.id === id);
   const taskAssignments = id => (data.assignments || []).filter(a => a.task_id === id);
@@ -91,7 +131,7 @@
   const stateBadge = t => t.state === 'active' ? '' : `<span class="pill ${t.state === 'paused' ? 'orange' : 'red'}">${states[t.state]}</span>`;
   const dueBadge = t => `<span class="pill ${new Date(t.due_at) < Date.now() && t.state === 'active' ? 'red' : 'blue'}">${ico('calendar', 13)} ${fmt(t.due_at)}</span>`;
   function flash(message, error = false) { let box = $('toast'); if (box) box.remove(); box = document.createElement('div'); box.id = 'toast'; box.className = `toast${error ? ' error' : ''}`; box.textContent = message; document.body.append(box); clearTimeout(toastTimer); toastTimer = setTimeout(() => box.remove(), 4600); }
-  function resetSession() { stopRecording(true); stopVoice(); try { officeEditor?.destroyEditor?.(); } catch (_) { /* сеанс завершён */ } officeEditor=null; state.officeDraft=null; state.modal=null; state.attData=null; state.attYearChecked=false; session = null; localStorage.removeItem('fshk-session'); data = {}; }
+  function resetSession() { stopRecording(true); stopVoice(); try { officeEditor?.destroyEditor?.(); } catch (_) { /* сеанс завершён */ } for (const url of avatarUrls.values()) URL.revokeObjectURL(url); avatarUrls.clear(); avatarLoads.clear(); officeEditor=null; state.officeDraft=null; state.modal=null; state.attData=null; state.attYearChecked=false; session = null; localStorage.removeItem('fshk-session'); data = {}; }
 
   async function refreshToken() {
     if (refreshPromise) return refreshPromise;
@@ -134,13 +174,17 @@
   }
   const rest = (name, method, body, query = '') => request(`/rest/v1/${name}${query ? `?${query}` : ''}`, { method, body, headers: { Prefer: 'return=representation' } });
   const admin = payload => request('/functions/v1/manage-user', { method: 'POST', body: payload });
+  async function setPresence(online) {
+    if (demo) { if (me()) me().last_seen_at = online ? new Date().toISOString() : null; return; }
+    if (session) await rpc('set_my_presence', { p_online: online }).catch(() => undefined);
+  }
   async function login(email, password) {
     const r = await fetch(`${base}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
     const result = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(result.error_description || result.msg || 'Неверный логин или пароль');
     session = result; session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in;
     localStorage.setItem('fshk-session', JSON.stringify(session));
-    try { await loadData(); await ensureSchoolYear(); } catch (e) { resetSession(); throw e; }
+    try { await setPresence(true); await loadData(); await ensureSchoolYear(); } catch (e) { resetSession(); throw e; }
   }
   async function loadData() {
     if (demo) { if (!data.me) initDemo(); return; }
@@ -157,17 +201,18 @@
       list('study_groups', 'select=*&limit=500'), list('group_curators', 'select=*&limit=1000'),
       list('profile_private', `select=*&user_id=eq.${encodeURIComponent(id)}`),
       listPages('conversation_reads', 'select=*&order=conversation_id.asc,user_id.asc'),
-      listPages('office_revisions', 'select=*&order=attachment_id.asc,version.desc').catch(() => [])
+      listPages('office_revisions', 'select=*&order=attachment_id.asc,version.desc').catch(() => []),
+      listPages('reactions', 'select=*&order=created_at.asc').catch(() => [])
     ]);
-    const [profiles, settings, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile, reads, officeRevisions] = results;
-    data = { profiles, me: profiles.find(p => p.id === id), settings: settings[0] || {}, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile: privateProfile[0] || {}, reads, officeRevisions };
+    const [profiles, settings, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile, reads, officeRevisions, reactions] = results;
+    data = { profiles, me: profiles.find(p => p.id === id), settings: settings[0] || {}, tasks, assignments, events, attachments, conversations, members, messages, notifications, groups, groupCurators, privateProfile: privateProfile[0] || {}, reads, officeRevisions, reactions };
     if (canAnalyze()) data.analyticsRows = await analyticsPages();
     if (!state.selectedChat || !conversations.some(c => c.id === state.selectedChat)) state.selectedChat = conversations.find(c => c.kind === 'channel' && !c.target_role)?.id || conversations[0]?.id;
   }
   async function reload() { if (demo) saveDemo(); else await loadData(); render(); }
 
   function initDemo() {
-    try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
+    try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.reactions ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.me.last_seen_at = new Date().toISOString(); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
     const profiles = [
       ['d1', 'Директор колледжа', 'director', 'Директор', false],
       ['d2', 'Заместитель директора', 'administration', 'Заместитель директора', false],
@@ -192,7 +237,8 @@
       ['a10', 't4', 'd6', 'assigned'], ['a11', 't5', 'd5', 'assigned']
     ].map(([id, task_id, user_id, status], i) => ({ id, task_id, user_id, status, submission_note: status === 'submitted' ? 'Материалы подготовлены, прошу проверить.' : '', feedback_note: status === 'revision' ? 'Пожалуйста, дополните второй раздел.' : '', submitted_at: ['submitted', 'approved', 'revision'].includes(status) ? isoDay(-i % 4) : null, approved_at: status === 'approved' ? isoDay(-i % 3) : null, updated_at: isoDay(-i % 3) }));
     const conversations = [ ['c1', 'Общий чат', null], ['c2', 'Администрация', 'administration'], ['c3', 'Рабочий персонал', 'staff'], ['c4', 'Преподаватели', 'teacher'], ['c5', 'Мастера', 'master'], ['c6', 'Кураторы', 'curator'] ].map(([id, title, target_role]) => ({ id, title, target_role, kind: 'channel' }));
-    data = { profiles, me: profiles[0], privateProfile: {}, privateProfiles: {}, settings: { allow_director_assignments: false, analytics_roles: [] }, tasks, assignments, events: [{ id: 'e1', task_id: 't1', assignment_id: 'a3', actor_id: 'd6', kind: 'submitted', body: 'Материалы подготовлены', created_at: isoDay(-1) }], attachments: [], officeRevisions: [], conversations, members: [], messages: [{ id: 'm1', conversation_id: 'c1', sender_id: 'd2', body: 'Добро пожаловать в общий чат колледжа!', created_at: isoDay(-1) }], reads: [], notifications: [{ id: 'n1', user_id: 'd1', kind: 'task_submitted', body: 'Новый результат ожидает проверки', task_id: 't1', created_at: isoDay(-1), read_at: null }], groups: [], groupCurators: [] };
+    profiles[0].last_seen_at = new Date().toISOString();
+    data = { profiles, me: profiles[0], privateProfile: {}, privateProfiles: {}, settings: { allow_director_assignments: false, analytics_roles: [] }, tasks, assignments, events: [{ id: 'e1', task_id: 't1', assignment_id: 'a3', actor_id: 'd6', kind: 'submitted', body: 'Материалы подготовлены', created_at: isoDay(-1) }], attachments: [], officeRevisions: [], conversations, members: [], messages: [{ id: 'm1', conversation_id: 'c1', sender_id: 'd2', body: 'Добро пожаловать в общий чат колледжа!', created_at: isoDay(-1) }], reactions: [], reads: [], notifications: [{ id: 'n1', user_id: 'd1', kind: 'task_submitted', body: 'Новый результат ожидает проверки', task_id: 't1', created_at: isoDay(-1), read_at: null }], groups: [], groupCurators: [] };
     seedAttendanceDemo(); rolloverDemoYear(); state.selectedChat = 'c1'; saveDemo();
   }
   function seedAttendanceDemo() {
@@ -396,7 +442,7 @@
     return `<div class="table-wrap"><table class="table"><thead><tr><th>Поручение</th><th>Срок</th><th>Статус</th><th>Автор</th><th>Исполнителей</th></tr></thead><tbody>${items.map(t => {
       const own = myAssignment(t.id); const all = taskAssignments(t.id);
       const label = own ? statusBadge(own) : `<span class="pill blue">${all.filter(a => a.status === 'approved').length}/${all.length} принято</span>`;
-      return `<tr><td class="clickable" data-action="task-detail" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${fmt(t.created_at)} · ${esc(t.description.slice(0, 65))}</small></td><td>${dueBadge(t)}</td><td>${label} ${stateBadge(t)}</td><td>${esc(profile(t.creator_id).full_name)}</td><td>${all.length}</td></tr>`;
+      return `<tr><td class="clickable" data-action="task-detail" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong><small>${fmt(t.created_at)} · ${esc(t.description.slice(0, 65))}</small></td><td>${dueBadge(t)}</td><td>${label} ${stateBadge(t)}</td><td><span class="table-person">${avatar(t.creator_id, 'avatar-small')}${esc(profile(t.creator_id).full_name)}</span></td><td>${all.length}</td></tr>`;
     }).join('')}</tbody></table></div>`;
   }
   function tasksView() {
@@ -436,12 +482,12 @@
     const pending = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active')
       .sort((a,b) => new Date(b.submitted_at || b.updated_at)-new Date(a.submitted_at || a.updated_at));
     return `<div class="page-title"><div><h2>На проверке</h2><p>Результаты сотрудников, ожидающие вашего решения</p></div><span class="pill orange">Ожидают: ${pending.length}</span></div>
-      ${pending.length ? `<div class="review-grid">${pending.map(a => { const t=task(a.task_id), p=profile(a.user_id), files=(data.attachments||[]).filter(f=>f.context==='submission'&&f.assignment_id===a.id); return `<article class="card review-card"><div class="review-card-head"><span class="avatar">${esc(initials(p.full_name))}</span><div><b>${esc(p.full_name)}</b><small>${esc(p.position||roles[p.role]||'Сотрудник')}</small></div><span class="pill orange">На проверке</span></div><h3>${esc(t.title)}</h3><p>${esc(a.submission_note|| (files.length?'Результат приложен файлами или голосовым.':'Без комментария'))}</p><div class="review-meta">Автор: ${esc(profile(t.creator_id).full_name)} · Срок: ${fmt(t.due_at)} · Отправлено: ${fmtTime(a.submitted_at||a.updated_at)}</div><div class="review-files">${files.length?`Материалов: ${files.length}`:'Текстовый результат'}</div><div class="review-actions"><button class="button small" data-action="task-detail" data-id="${esc(t.id)}">Поручение</button><button class="button primary" data-action="review-open" data-id="${esc(a.id)}">Проверить →</button></div></article>`; }).join('')}</div>` : `<div class="card card-pad empty">Сейчас нет результатов, ожидающих проверки.</div>`}`;
+      ${pending.length ? `<div class="review-grid">${pending.map(a => { const t=task(a.task_id), p=profile(a.user_id), files=(data.attachments||[]).filter(f=>f.context==='submission'&&f.assignment_id===a.id); return `<article class="card review-card"><div class="review-card-head">${avatar(p.id)}<div><b>${esc(p.full_name)}</b><small>${esc(p.position||roles[p.role]||'Сотрудник')}</small></div><span class="pill orange">На проверке</span></div><h3>${esc(t.title)}</h3><p>${linkify(a.submission_note|| (files.length?'Результат приложен файлами или голосовым.':'Без комментария'))}</p><div class="review-meta">Автор: ${esc(profile(t.creator_id).full_name)} · Срок: ${fmt(t.due_at)} · Отправлено: ${fmtTime(a.submitted_at||a.updated_at)}</div><div class="review-files">${files.length?`Материалов: ${files.length}`:'Текстовый результат'}</div><div class="review-actions"><button class="button small" data-action="task-detail" data-id="${esc(t.id)}">Поручение</button><button class="button primary" data-action="review-open" data-id="${esc(a.id)}">Проверить →</button></div></article>`; }).join('')}</div>` : `<div class="card card-pad empty">Сейчас нет результатов, ожидающих проверки.</div>`}`;
   }
   function chartInspect(t) {
     const rows = taskAssignments(t.id);
     return modalFrame('Поручение на графике', `Срок: ${fmt(t.due_at)} · назначений: ${rows.length}`,
-      `<div class="detail-block"><h4>${esc(t.title)}</h4><p>Поручил(а): ${esc(profile(t.creator_id).full_name)}</p><p>${esc(t.description || '')}</p></div>
+      `<div class="detail-block"><h4>${esc(t.title)}</h4><p class="table-person">${avatar(t.creator_id, 'avatar-small')} Поручил(а): ${esc(profile(t.creator_id).full_name)}</p><p>${linkify(t.description || '')}</p></div>
       <div class="table-wrap"><table class="table"><thead><tr><th>Исполнитель</th><th>Статус</th><th>Проверено</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${esc(profile(a.user_id).full_name)}</td><td>${statusBadge(a)}</td><td>${a.approved_at ? fmtTime(a.approved_at) : '—'}</td></tr>`).join('')}</tbody></table></div>
       <div class="modal-actions"><button class="button primary" data-action="task-detail" data-id="${esc(t.id)}">Открыть поручение →</button></div>`, true);
   }
@@ -461,7 +507,7 @@
     return `<div class="page-title"><div><h2>Сотрудники</h2><p>${people.filter(p => p.active).length} активных аккаунтов · роли и кураторство</p></div><div class="title-actions">${isDirector() ? `<button class="button" data-action="import-open">${ico('folder', 15)} Импорт списка</button><button class="button primary" data-action="new-user">${ico('plus', 15)} Создать аккаунт</button>` : ''}</div></div>
       <div class="card card-pad"><div class="table-wrap"><table class="table"><thead><tr><th>ФИО</th><th>Должность</th><th>Роль</th><th>Куратор</th><th>Группы</th><th>Действия</th></tr></thead><tbody>${people.map(p => {
       const groupNames = (data.groupCurators || []).filter(c => c.user_id === p.id).map(c => data.groups.find(g => g.id === c.group_id)?.name).filter(Boolean);
-      return `<tr><td><strong>${esc(p.full_name)}</strong><small>${isDirector() ? esc(p.login) : ''}${!p.active ? ' · отключён' : ''}</small></td><td>${esc(p.position || '—')}</td><td><span class="pill ${p.role === 'director' ? 'violet' : 'blue'}">${esc(roles[p.role])}</span></td><td>${p.is_curator ? `<span class="pill green">Да</span>` : '—'}</td><td>${esc(groupNames.join(', ') || '—')}</td><td><div class="title-actions"><button class="button small" data-action="direct-chat" data-id="${esc(p.id)}" ${p.id === me().id ? 'disabled' : ''}>${ico('chat', 14)} Написать</button>${isDirector() ? `<button class="button small" data-action="edit-user" data-id="${esc(p.id)}">Изменить</button>` : ''}</div></td></tr>`;
+      return `<tr><td><span class="table-person">${avatar(p.id)}<span><strong>${esc(p.full_name)}</strong><small>${isDirector() ? esc(p.login) : ''}${!p.active ? ' · отключён' : ''}</small></span></span></td><td>${esc(p.position || '—')}</td><td><span class="pill ${p.role === 'director' ? 'violet' : 'blue'}">${esc(roles[p.role])}</span></td><td>${p.is_curator ? `<span class="pill green">Да</span>` : '—'}</td><td>${esc(groupNames.join(', ') || '—')}</td><td><div class="title-actions"><button class="button small" data-action="direct-chat" data-id="${esc(p.id)}" ${p.id === me().id ? 'disabled' : ''}>${ico('chat', 14)} Написать</button>${isDirector() ? `<button class="button small" data-action="edit-user" data-id="${esc(p.id)}">Изменить</button>` : ''}</div></td></tr>`;
     }).join('')}</tbody></table></div></div>`;
   }
   function groupsView() {
@@ -549,7 +595,7 @@
   function profileView() {
     const p = data.privateProfile || {};
     return `<div class="page-title"><div><h2>Мой профиль</h2><p>Контакты и сведения для восстановления. Их видите вы и директор.</p></div></div>
-      <div class="card card-pad" style="max-width:720px"><div style="display:flex;gap:13px;align-items:center;margin-bottom:20px"><span class="avatar" style="width:52px;height:52px;font-size:17px">${esc(initials(me().full_name))}</span><div><strong>${esc(me().full_name)}</strong><div class="quiet">${esc(me().login)} · ${esc(roles[me().role])}${me().is_curator ? ' · Куратор' : ''}</div></div></div>
+      <div class="card card-pad" style="max-width:720px"><div class="profile-identity">${avatar(me().id, 'avatar-large')}<div><strong>${esc(me().full_name)}</strong><div class="quiet">${esc(me().login)} · ${esc(roles[me().role])}${me().is_curator ? ' · Куратор' : ''}</div><label class="button small avatar-upload">${ico('plus', 14)} Выбрать фото<input type="file" id="avatar-input" accept="image/png,image/jpeg,image/webp" hidden></label>${me().avatar_path || me().avatar_data ? `<button class="button small" type="button" data-action="avatar-remove">Удалить фото</button>` : ''}<p class="hint">Фото JPG, PNG или WebP до 5 МБ. Будет обрезано в круг и доступно сотрудникам колледжа.</p></div></div>
       <form id="profile-form"><div class="grid-2"><div class="field"><label>Должность</label><input name="position" value="${esc(me().position)}" maxlength="180"></div><div class="field"><label>Дата рождения</label><input name="birthday" type="date" value="${esc(p.birthday || '')}"></div>
       <div class="field"><label>Адрес проживания</label><input name="address" value="${esc(p.address || '')}" maxlength="400"></div><div class="field"><label>Телефон</label><input name="phone" value="${esc(p.phone || '')}" maxlength="90"></div></div>
       <div class="field"><label>Резервная электронная почта</label><input name="recovery_email" type="email" value="${esc(p.recovery_email || '')}" maxlength="180"><span class="hint">Для связи с директором при восстановлении доступа; автоматическую отправку писем добавим после подключения почтового сервиса.</span></div><button class="button primary">Сохранить профиль</button></form></div>`;
@@ -566,6 +612,7 @@
     const other = (data.members || []).find(m => m.conversation_id === c.id && m.user_id !== me().id);
     return other ? profile(other.user_id).full_name : 'Личный чат';
   }
+  const chatPartnerId = c => c?.kind === 'direct' ? (data.members || []).find(m => m.conversation_id === c.id && m.user_id !== me().id)?.user_id : null;
   function chatAudience(c) {
     if (!c) return [];
     if (c.kind === 'direct') return (data.members || []).filter(m => m.conversation_id === c.id).map(m => profile(m.user_id)).filter(p => p.active);
@@ -588,12 +635,22 @@
       await rpc('mark_conversation', { p_conversation: id });
       const existing = (data.reads || []).find(r => r.conversation_id === id && r.user_id === me().id);
       if (existing) existing.last_seen = new Date().toISOString();
+      (data.notifications || []).filter(n => n.user_id === me().id && n.conversation_id === id).forEach(n => { n.read_at = new Date().toISOString(); });
     }
   }
   function chatInfo(c, message) {
     const people = chatAudience(c).filter(p => !message || p.id !== message.sender_id);
     return modalFrame(message ? 'Просмотры сообщения' : 'Просмотры чата', message ? `Отправлено: ${fmtTime(message.created_at)} · ${chatTitle(c)}` : chatTitle(c),
-      `<div class="reader-list">${people.map(p => { const date = seenAt(c,p.id), seen = date && (!message || new Date(date) >= new Date(message.created_at)); return `<div class="reader-row"><span class="avatar">${esc(initials(p.full_name))}</span><b>${esc(p.full_name)}</b><span class="pill ${seen?'green':'orange'}">${seen?`Просмотрено ${fmtTime(date)}`:'Пока не просмотрено'}</span></div>`; }).join('') || '<div class="empty">Других участников нет.</div>'}</div>`, true);
+      `<div class="reader-list">${people.map(p => { const date = seenAt(c,p.id), seen = date && (!message || new Date(date) >= new Date(message.created_at)); return `<div class="reader-row">${avatar(p.id)}<b>${esc(p.full_name)}</b><span class="pill ${seen?'green':'orange'}">${seen?`Просмотрено ${fmtTime(date)}`:'Пока не просмотрено'}</span></div>`; }).join('') || '<div class="empty">Других участников нет.</div>'}</div>`, true);
+  }
+  const emojis = ['👍', '❤️', '😂', '😡'];
+  function reactionStrip(kind, targetId) {
+    const rows = (data.reactions || []).filter(r => kind === 'message' ? r.message_id === targetId : r.attachment_id === targetId);
+    const active = state.reactionPicker === `${kind}:${targetId}`;
+    return `<div class="reaction-strip" aria-label="Реакции">${emojis.map(emoji => {
+      const voters = rows.filter(r => r.emoji === emoji);
+      return voters.length ? `<button type="button" class="reaction-chip ${voters.some(r => r.user_id === me().id) ? 'chosen' : ''}" data-action="reaction-set" data-kind="${kind}" data-id="${esc(targetId)}" data-emoji="${emoji}" title="${esc(voters.map(r => profile(r.user_id).full_name).join(', '))}" aria-label="${emoji}: ${voters.length}">${emoji} <span>${voters.length}</span></button>` : '';
+    }).join('')}<button type="button" class="reaction-trigger" data-action="reaction-picker" data-kind="${kind}" data-id="${esc(targetId)}" title="Добавить реакцию" aria-label="Выбрать реакцию">☺ +</button>${active ? `<div class="reaction-picker">${emojis.map(emoji => `<button type="button" data-action="reaction-set" data-kind="${kind}" data-id="${esc(targetId)}" data-emoji="${emoji}" title="Реакция ${emoji}">${emoji}</button>`).join('')}</div>` : ''}</div>`;
   }
   const isVoice = item => String(item?.mime_type || item?.type || '').startsWith('audio/') || /^Голосовое_/i.test(item?.file_name || item?.name || '');
   const isOffice = item => /\.(docx|xlsx)$/i.test(item?.file_name || item?.name || '') && item?.context === 'task';
@@ -610,16 +667,16 @@
     const playing = current && !audio.paused && !audio.ended, duration = voiceDuration(item), position = current ? audio.currentTime : 0;
     const progress = duration ? Math.min(100, Math.round(position / duration * 100)) : 0;
     const bars = waveHeights(item).map(height => `<i style="height:${height}px"></i>`).join('');
-    return `<div class="voice-note" data-voice-player="${esc(item.id)}"><span class="voice-avatar" title="${esc(p.full_name)}" aria-label="Отправитель: ${esc(p.full_name)}">${esc(initials(p.full_name))}</span>
+    return `<div class="voice-note-wrap"><div class="voice-note" data-voice-player="${esc(item.id)}">${avatar(p.id, 'voice-avatar')}
       <button class="voice-play" type="button" data-action="voice-toggle" data-id="${esc(item.id)}" aria-label="${playing ? 'Пауза' : 'Воспроизвести голосовое'}">${ico(playing ? 'pause' : 'play', 19)}</button>
       <div class="voice-content"><span class="voice-author">${esc(p.full_name)}</span><button class="voice-wave" type="button" data-action="voice-seek" data-id="${esc(item.id)}" aria-label="Перемотать голосовое по звуковой дорожке" style="--played:${progress}%"><span class="voice-bars">${bars}</span><span class="voice-bars voice-bars-played">${bars}</span></button><span class="voice-time"><span data-voice-clock>${clock(position)}</span><span data-voice-duration>${duration ? clock(duration) : '—:—'}</span></span></div>
-      ${attachmentCanRemove(item) ? `<button class="voice-remove" type="button" data-action="remove-file" data-id="${esc(item.id)}" aria-label="Удалить своё голосовое">×</button>` : ''}</div>`;
+      ${attachmentCanRemove(item) ? `<button class="voice-remove" type="button" data-action="remove-file" data-id="${esc(item.id)}" aria-label="Удалить своё голосовое">×</button>` : ''}</div>${item.context === 'chat' ? '' : reactionStrip('attachment', item.id)}</div>`;
   }
   function fileLinks(context, id) {
     const files = (data.attachments || []).filter(a => (context === 'task' ? a.context === 'task' && a.task_id === id : context === 'chat' ? a.context === 'chat' && a.message_id === id : a.context === context && a.assignment_id === id));
     if (!files.length) return '';
     const voice = files.filter(isVoice).map(voiceNote).join('');
-    const regular = files.filter(a => !isVoice(a)).map(a => `<div class="file-item ${isOffice(a)?'office-file':''}">${ico(isOffice(a)?'reports':'paperclip', 16)}<span class="file-name">${esc(a.file_name)}${isOffice(a)?`<small>Общий документ · версия ${a.office_version||1}${a.office_saved_at?` · изменено ${fmtTime(a.office_saved_at)}`:''}</small>`:''}</span>${isOffice(a)?`<button type="button" class="office-open" data-action="office-open" data-id="${esc(a.id)}">${task(a.task_id)?.state==='active'?'Открыть и редактировать':'Открыть для просмотра'}</button><button type="button" data-action="office-history" data-id="${esc(a.id)}">Версии</button>`:''}<button type="button" data-action="open-file" data-id="${esc(a.id)}">Скачать</button>${attachmentCanRemove(a) ? `<button type="button" data-action="remove-file" data-id="${esc(a.id)}" aria-label="Удалить файл">×</button>` : ''}</div>`).join('');
+    const regular = files.filter(a => !isVoice(a)).map(a => `<div class="file-item ${isOffice(a)?'office-file':''}">${ico(isOffice(a)?'reports':'paperclip', 16)}<span class="file-name">${esc(a.file_name)}${isOffice(a)?`<small>Общий документ · версия ${a.office_version||1}${a.office_saved_at?` · изменено ${fmtTime(a.office_saved_at)}`:''}</small>`:''}</span>${isOffice(a)?`<button type="button" class="office-open" data-action="office-open" data-id="${esc(a.id)}">${task(a.task_id)?.state==='active'?'Открыть и редактировать':'Открыть для просмотра'}</button><button type="button" data-action="office-history" data-id="${esc(a.id)}">Версии</button>`:''}${/^(image\/|video\/|application\/pdf)/.test(a.mime_type || '') ? `<button type="button" data-action="preview-file" data-id="${esc(a.id)}">Просмотр</button>` : ''}<button type="button" data-action="open-file" data-id="${esc(a.id)}">Скачать</button>${attachmentCanRemove(a) ? `<button type="button" data-action="remove-file" data-id="${esc(a.id)}" aria-label="Удалить файл">×</button>` : ''}</div>`).join('');
     return voice + (regular ? `<div class="file-list">${regular}</div>` : '');
   }
   function recordingButton(target) {
@@ -634,13 +691,13 @@
     const navigation = mini ? `<div class="mini-destination"><button class="button mini-destination-button" data-action="chat-picker" aria-expanded="${state.chatPicker}">${ico('people',16)} Кому написать: ${esc(chatTitle(c))} ▾</button>
       ${state.chatPicker ? `<div class="destination-menu ${state.chatPickerSearch.trim().length>=2?'searching':''}"><b>Группы и открытые диалоги</b><div class="destination-channels">${convs.map(v=>`<button data-action="chat-select" data-id="${esc(v.id)}" class="${v.id===c?.id?'selected':''}">${esc(chatTitle(v))}</button>`).join('')}</div><label>Найти сотрудника<input id="chat-picker-search" class="search" placeholder="ФИО, минимум 2 буквы" value="${esc(state.chatPickerSearch)}"></label><div class="destination-people">${state.chatPickerSearch.trim().length<2?'<small>Введите имя или фамилию для личного сообщения.</small>':data.profiles.filter(p=>p.active&&p.id!==me().id&&p.full_name.toLowerCase().includes(state.chatPickerSearch.trim().toLowerCase())).slice(0,8).map(p=>`<button data-action="direct-chat" data-id="${esc(p.id)}">${esc(p.full_name)}</button>`).join('')||'<small>Сотрудник не найден.</small>'}</div></div>` : ''}</div>` : `<div class="chat-list"><button class="chat-entry" data-action="chat-new">${ico('plus', 15)} <span class="title">Новый диалог</span></button>${convs.map(v => {
       const n = (data.notifications || []).filter(x => x.user_id === me().id && x.conversation_id === v.id && !x.read_at).length;
-      return `<button class="chat-entry ${c?.id === v.id ? 'selected' : ''}" data-action="chat-select" data-id="${esc(v.id)}"><span class="bubble">${ico(v.kind === 'direct' ? 'people' : 'chat', 15)}</span><span class="title">${esc(chatTitle(v))}</span>${n ? `<span class="unread">${n}</span>` : ''}</button>`;
+      return `<button class="chat-entry ${c?.id === v.id ? 'selected' : ''}" data-action="chat-select" data-id="${esc(v.id)}">${chatPartnerId(v) ? avatar(chatPartnerId(v)) : `<span class="bubble">${ico('chat', 15)}</span>`}<span class="title">${esc(chatTitle(v))}</span>${n ? `<span class="unread">${n}</span>` : ''}</button>`;
     }).join('')}</div>`;
-    return `<div class="chat-layout ${mini?'chat-compact':''}">${navigation}<div class="chat-screen"><div class="chat-header"><span>${esc(chatTitle(c))}${c?.kind === 'channel' ? `<small class="quiet" style="display:block;font-weight:400">${c.target_role ? 'Групповой чат' : 'Сообщения для всех сотрудников'}</small>` : ''}</span>${c?`<button class="button small" data-action="chat-readers" data-id="${esc(c.id)}" title="Кто открывал чат">${ico('eye',15)} Просмотры</button>`:''}</div>
-      <div class="chat-messages" id="${mini ? 'mini-messages' : 'chat-messages'}">${msgs.length ? msgs.map(m => { const voiceOnly = !m.deleted_at && !m.body.trim() && (data.attachments || []).some(a => a.context === 'chat' && a.message_id === m.id && isVoice(a)); const readers=chatReaders(c,m).length; return `<div class="message ${m.sender_id === me().id ? 'mine' : ''} ${voiceOnly ? 'voice-message' : ''} ${m.deleted_at?'deleted-message':''}">${m.deleted_at?`<em>Сообщение удалено</em>`:`${voiceOnly ? '' : `<span class="sender">${esc(profile(m.sender_id).full_name)}</span>`}${m.body ? esc(m.body).replaceAll('\n', '<br>') : ''}${fileLinks('chat', m.id)}`}<div class="message-foot"><span class="when">${fmtTime(m.created_at)}${m.edited_at&&!m.deleted_at?' · изменено':''}</span><button data-action="message-readers" data-id="${esc(m.id)}" title="Кто просмотрел сообщение">${ico('eye',13)} ${readers}</button>${m.sender_id===me().id&&!m.deleted_at?`<button data-action="message-edit" data-id="${esc(m.id)}" title="Изменить сообщение">Изменить</button><button data-action="message-delete" data-id="${esc(m.id)}" title="Удалить сообщение">Удалить</button>`:''}</div></div>`; }).join('') : `<div class="empty">Напишите первое сообщение.</div>`}</div>
+    return `<div class="chat-layout ${mini?'chat-compact':''}">${navigation}<div class="chat-screen"><div class="chat-header">${chatPartnerId(c) ? avatar(chatPartnerId(c)) : ''}<span>${esc(chatTitle(c))}${c?.kind === 'channel' ? `<small class="quiet" style="display:block;font-weight:400">${c.target_role ? 'Групповой чат' : 'Сообщения для всех сотрудников'}</small>` : chatPartnerId(c) ? `<small class="quiet" style="display:block;font-weight:400">${isOnline(profile(chatPartnerId(c))) ? 'В сети' : 'Не в сети'}</small>` : ''}</span>${c?`<button class="button small" data-action="chat-readers" data-id="${esc(c.id)}" title="Кто открывал чат">${ico('eye',15)} Просмотры</button>`:''}</div>
+      <div class="chat-messages" id="${mini ? 'mini-messages' : 'chat-messages'}">${msgs.length ? msgs.map(m => { const voiceOnly = !m.deleted_at && !m.body.trim() && (data.attachments || []).some(a => a.context === 'chat' && a.message_id === m.id && isVoice(a)); const readers=chatReaders(c,m).length; return `<div class="message ${m.sender_id === me().id ? 'mine' : ''} ${voiceOnly ? 'voice-message' : ''} ${m.deleted_at?'deleted-message':''}">${m.deleted_at?`<em>Сообщение удалено</em>`:`${voiceOnly ? '' : `<div class="message-author">${avatar(m.sender_id, 'avatar-small')}<span class="sender">${esc(profile(m.sender_id).full_name)}</span></div>`}${m.body ? `<div class="message-text">${linkify(m.body)}</div>` : ''}${fileLinks('chat', m.id)}${reactionStrip('message', m.id)}`}<div class="message-foot"><span class="when">${fmtTime(m.created_at)}${m.edited_at&&!m.deleted_at?' · изменено':''}</span><button data-action="message-readers" data-id="${esc(m.id)}" title="Кто просмотрел сообщение">${ico('eye',13)} ${readers}</button>${m.sender_id===me().id&&!m.deleted_at?`<button data-action="message-edit" data-id="${esc(m.id)}" title="Изменить сообщение">Изменить</button><button data-action="message-delete" data-id="${esc(m.id)}" title="Удалить сообщение">Удалить</button>`:''}</div></div>`; }).join('') : `<div class="empty">Напишите первое сообщение.</div>`}</div>
       ${c ? `<form class="chat-compose" data-chat-form="${esc(c.id)}"><label class="button small" title="Прикрепить файл">${ico('paperclip', 17)}<input type="file" data-chat-files multiple></label>${recordingButton('chat')}<textarea name="body" rows="1" placeholder="Сообщение..." aria-label="Сообщение">${esc(state.chatDraft)}</textarea><button class="button primary" title="Отправить">${ico('send', 16)}</button></form><div class="voice-draft" data-chat-draft ${state.chatFiles.length ? '' : 'hidden'}>${state.chatFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.chatFiles))}` : ''}</div>` : ''}</div></div>`;
   }
-  function chatView() { return `<div class="page-title"><div><h2>Чат колледжа</h2><p>Личные сообщения, групповые каналы, файлы и голосовые</p></div><button class="button" data-action="chat-new">${ico('plus', 15)} Личный диалог</button></div><div class="card chat-layout-wrap">${chatUI()}</div>`; }
+  function chatView() { return `<div class="page-title"><div><h2>Чат колледжа ${chatUnread() ? `<span class="page-unread">${chatUnread()} новых</span>` : ''}</h2><p>Личные сообщения, групповые каналы, файлы и голосовые</p></div><button class="button" data-action="chat-new">${ico('plus', 15)} Личный диалог</button></div><div class="card chat-layout-wrap">${chatUI()}</div>`; }
   function notificationPopup() {
     const mine = (data.notifications || []).filter(n => n.user_id === me().id).slice(0, 20);
     return `<div class="notification-pop">${mine.length ? mine.map(n => `<div class="notification-item ${n.read_at ? '' : 'unread'}" data-action="notification" data-id="${esc(n.id)}"><b>${esc(n.body)}</b><small>${fmtTime(n.created_at)}</small></div>`).join('') : `<div class="empty">Уведомлений пока нет.</div>`}</div>`;
@@ -663,17 +720,18 @@
     const toReview = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active').length;
     const date = fmt(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
     const pages = { dashboard, tasks: tasksView, review: reviewQueue, analytics: analyticsView, attendance: attendanceView, 'attendance-analytics': attendanceAnalyticsView, chat: chatView, people: peopleView, groups: groupsView, reports: reportsView, settings: settingsView, profile: profileView };
-    el.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="assets/logo.webp" width="49" height="49" alt="Герб колледжа"><div><strong>ФСХК</strong><small>МОНИТОРИНГ ПЛАТФОРМА</small></div></div><nav class="nav">${menu.map(([id, label]) => `<button data-nav="${id}" class="${state.view === id ? 'active' : ''}" title="${label}">${ico(id, 19)}<span>${label}</span>${(id === 'tasks' && pending) || (id === 'review' && toReview) ? `<span class="nav-count">${id === 'review' ? toReview : pending}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><small>Текущий пользователь</small><b>${esc(me().full_name)}</b><button class="button small signout" data-action="signout">${ico('logout', 14)} Выйти</button></div></aside>
+    el.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="assets/logo.webp" width="49" height="49" alt="Герб колледжа"><div><strong>ФСХК</strong><small>МОНИТОРИНГ ПЛАТФОРМА</small></div></div><nav class="nav">${menu.map(([id, label]) => `<button data-nav="${id}" class="${state.view === id ? 'active' : ''}" title="${label}">${ico(id, 19)}<span>${label}</span>${(id === 'tasks' && pending) || (id === 'review' && toReview) || (id === 'chat' && chatUnread()) ? `<span class="nav-count">${id === 'review' ? toReview : id === 'tasks' ? pending : chatUnread()}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><small>Текущий пользователь</small><b>${esc(me().full_name)}</b><button class="button small signout" data-action="signout">${ico('logout', 14)} Выйти</button></div></aside>
     <main class="main"><div class="topbar"><div class="space"></div><span class="date">${date}</span><button class="top-btn" data-action="toggle-text" aria-pressed="${state.largeText}" title="Изменить размер текста">${state.largeText ? 'Аа · Обычный текст' : 'Аа · Крупный текст'}</button>${canAnalyze() ? `<select class="filter" id="period-select" aria-label="Период аналитики"><option value="year" ${state.period === 'year' ? 'selected' : ''}>Этот год</option><option value="month" ${state.period === 'month' ? 'selected' : ''}>Последние 30 дней</option><option value="all" ${state.period === 'all' ? 'selected' : ''}>Всё время</option></select>` : ''}${demo ? `<select class="filter" id="demo-role" aria-label="Демонстрационная роль">${data.profiles.filter(p => p.active).map(p => `<option value="${p.id}" ${p.id === me().id ? 'selected' : ''}>${esc(roles[p.role])}: ${esc(p.full_name)}</option>`).join('')}</select>` : ''}
     <div class="bell-wrap"><button class="top-btn" data-action="notifications" aria-label="Уведомления">${ico('bell', 18)}</button>${unread() ? `<span class="dot">${unread()}</span>` : ''}${state.notifyOpen ? notificationPopup() : ''}</div>
-    <button class="user-pill" data-nav="profile"><span class="avatar">${esc(initials(me().full_name))}</span><span><b>${esc(me().full_name)}</b><small class="role">${esc(roles[me().role])}</small></span></button></div>
+    <button class="user-pill" data-nav="profile">${avatar(me().id)}<span><b>${esc(me().full_name)}</b><small class="role">${esc(roles[me().role])}</small></span></button></div>
     <div class="hero"><h1><span class="mark">▥</span> Контроль работы колледжа</h1><p>Сроки, результаты, посещаемость и динамика — вся работа на виду.</p><div class="hero-actions"><button class="glass-tab ${state.view === 'dashboard' ? 'selected' : ''}" data-nav="dashboard">${ico('dashboard', 15)} Обзор</button><button class="glass-tab ${state.view === 'tasks' ? 'selected' : ''}" data-nav="tasks">${ico('tasks', 15)} Поручения</button>${canAttend()?`<button class="glass-tab ${state.view === 'attendance' ? 'selected' : ''}" data-nav="attendance">${ico('calendar',15)} Посещаемость</button>`:''}</div></div>
     ${demo ? `<div class="demo-banner">Демонстрация: вы видите вымышленные данные. Изменения сохраняются только в этом браузере. Для общей работы подключите Supabase по инструкции.</div>` : ''}
-    ${(pages[state.view] || dashboard)()}</main></div>${state.view !== 'chat' ? `<div class="mini-chat">${state.chatMini ? `<div class="mini-panel"><div class="mini-head">${ico('chat', 17)} Быстрый чат <button data-action="mini-chat" aria-label="Свернуть чат">−</button></div>${chatUI(true)}</div>` : `<button class="mini-launch" data-action="mini-chat" aria-label="Открыть чат">${ico('chat', 27)}</button>`}</div>` : ''}
+    ${(pages[state.view] || dashboard)()}</main></div>${state.view !== 'chat' ? `<div class="mini-chat">${state.chatMini ? `<div class="mini-panel"><div class="mini-head">${ico('chat', 17)} Быстрый чат ${chatUnread() ? `<span class="mini-unread">${chatUnread()}</span>` : ''}<button data-action="mini-chat" aria-label="Свернуть чат">−</button></div>${chatUI(true)}</div>` : `<button class="mini-launch" data-action="mini-chat" aria-label="Открыть чат${chatUnread() ? `, ${chatUnread()} новых сообщений` : ''}">${ico('chat', 27)}${chatUnread() ? `<span class="mini-launch-count">${chatUnread()}</span>` : ''}</button>`}</div>` : ''}
     ${state.modal ? renderModal() : ''}`;
     for (const id of ['chat-messages', 'mini-messages']) { const box = $(id); if (box) box.scrollTop = box.scrollHeight; }
     updateVoicePlayers();
     updateRecordIndicators();
+    void hydrateAvatars();
   }
   function modalFrame(title, subtitle, body, wide = false) { return `<div class="modal-backdrop" data-action="close-backdrop"><section class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header class="modal-head"><div><h2>${esc(title)}</h2><p>${esc(subtitle)}</p></div><button class="close" data-action="close-modal" aria-label="Закрыть">×</button></header>${body}</section></div>`; }
   function uploadField() { return `<div class="field"><label>Файлы, фото, видео, аудио или архивы (до 50 МБ каждый)</label><div class="file-pick"><input id="modal-files" type="file" multiple>${recordingButton('modal')}</div><span class="hint" id="pending-hint">${state.pendingFiles.length ? `Готово к отправке: ${esc(pendingDescription(state.pendingFiles))}` : 'Прикреплять файлы необязательно.'}</span></div>`; }
@@ -692,12 +750,12 @@
     const mine = myAssignment(t.id);
     const owner = t.creator_id === me().id || isDirector();
     const actions = owner ? `<div class="title-actions" style="justify-content:flex-start;margin:13px 0">${['active','paused'].includes(t.state) ? `<button class="button small" data-action="edit-task" data-id="${esc(t.id)}">Редактировать</button>` : ''}${t.state === 'active' ? `<button class="button small" data-action="task-state" data-id="${esc(t.id)}" data-state="paused">Приостановить</button>` : ''}${t.state !== 'active' ? `<button class="button small" data-action="task-state" data-id="${esc(t.id)}" data-state="active">Возобновить</button>` : ''}<button class="button small danger" data-action="task-state" data-id="${esc(t.id)}" data-state="cancelled">Отменить</button><button class="button small danger" data-action="task-state" data-id="${esc(t.id)}" data-state="deleted">Удалить</button></div>` : '';
-    return modalFrame(t.title, `Автор: ${profile(t.creator_id).full_name} · создано ${fmt(t.created_at)}`, `<div class="title-actions" style="justify-content:flex-start">${dueBadge(t)} ${stateBadge(t)} <span class="pill blue">Версия ${t.revision}</span></div>
-      <div class="detail-block"><h4>Описание</h4><p>${esc(t.description || 'Без дополнительного описания')}</p>${fileLinks('task', t.id)}${owner && t.state === 'active' ? `<div class="office-create"><span>Создать общий документ:</span><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="docx">+ Word</button><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="xlsx">+ Excel</button></div>` : ''}</div>${actions}
-      ${mine ? `<div class="detail-block"><h4>Мой результат · ${statuses[mine.status]?.[0]}</h4><p>${esc(mine.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', mine.id)}${mine.feedback_note || (data.attachments || []).some(a => a.context === 'feedback' && a.assignment_id === mine.id) ? `<div class="detail-block"><h4>Комментарий проверяющего</h4>${mine.feedback_note ? `<p>${esc(mine.feedback_note)}</p>` : ''}${fileLinks('feedback', mine.id)}</div>` : ''}
+    return modalFrame(t.title, `Автор: ${profile(t.creator_id).full_name} · создано ${fmt(t.created_at)}`, `<div class="title-actions detail-creator" style="justify-content:flex-start">${avatar(t.creator_id)}<strong>${esc(profile(t.creator_id).full_name)}</strong>${dueBadge(t)} ${stateBadge(t)} <span class="pill blue">Версия ${t.revision}</span></div>
+      <div class="detail-block"><h4>Описание</h4><p>${linkify(t.description || 'Без дополнительного описания')}</p>${fileLinks('task', t.id)}${owner && t.state === 'active' ? `<div class="office-create"><span>Создать общий документ:</span><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="docx">+ Word</button><button class="button small" data-action="office-create" data-id="${esc(t.id)}" data-kind="xlsx">+ Excel</button></div>` : ''}</div>${actions}
+      ${mine ? `<div class="detail-block"><h4>Мой результат · ${statuses[mine.status]?.[0]}</h4><p>${linkify(mine.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', mine.id)}${mine.feedback_note || (data.attachments || []).some(a => a.context === 'feedback' && a.assignment_id === mine.id) ? `<div class="detail-block"><h4>Комментарий проверяющего</h4>${mine.feedback_note ? `<p>${linkify(mine.feedback_note)}</p>` : ''}${fileLinks('feedback', mine.id)}</div>` : ''}
         ${t.state === 'active' && mine.status !== 'approved' ? `<button class="button primary" data-action="submit-open" data-id="${esc(mine.id)}">${mine.status === 'submitted' ? 'Исправить отправленный результат' : 'Отправить результат'}</button>` : ''}</div>` : ''}
-      ${owner ? `<div class="detail-block"><h4>Исполнители (${assigns.length})</h4><div class="mini-list">${assigns.map(a => `<div class="person-line"><b>${esc(profile(a.user_id).full_name)}</b><span style="display:flex;gap:6px;align-items:center">${statusBadge(a)}${a.status === 'submitted' ? `<button class="button small teal" data-action="review-open" data-id="${esc(a.id)}">Проверить</button>` : a.submission_note || (data.attachments || []).some(file => file.context === 'submission' && file.assignment_id === a.id) ? `<button class="button small" data-action="review-open" data-id="${esc(a.id)}">Посмотреть</button>` : ''}</span></div>`).join('')}</div></div>` : ''}
-      <div class="detail-block"><h4>История поручения</h4>${taskEvents(t.id).slice(0, 8).map(e => `<p style="margin:6px 0">${fmtTime(e.created_at)} · ${esc(profile(e.actor_id).full_name)} · ${esc({created:'создано',submitted:'отправлено',approved:'принято',revision:'на доработку',edited:'изменено',document_saved:'изменён общий документ',state:'смена статуса'}[e.kind] || e.kind)}</p>`).join('') || `<p>Записей пока нет.</p>`}</div>`, true);
+      ${owner ? `<div class="detail-block"><h4>Исполнители (${assigns.length})</h4><div class="mini-list">${assigns.map(a => `<div class="person-line">${avatar(a.user_id)}<b>${esc(profile(a.user_id).full_name)}</b><span style="display:flex;gap:6px;align-items:center">${statusBadge(a)}${a.status === 'submitted' ? `<button class="button small teal" data-action="review-open" data-id="${esc(a.id)}">Проверить</button>` : a.submission_note || (data.attachments || []).some(file => file.context === 'submission' && file.assignment_id === a.id) ? `<button class="button small" data-action="review-open" data-id="${esc(a.id)}">Посмотреть</button>` : ''}</span></div>`).join('')}</div></div>` : ''}
+      <div class="detail-block"><h4>История поручения</h4>${taskEvents(t.id).slice(0, 8).map(e => `<p class="event-line">${avatar(e.actor_id, 'avatar-small')}${fmtTime(e.created_at)} · ${esc(profile(e.actor_id).full_name)} · ${esc({created:'создано',submitted:'отправлено',approved:'принято',revision:'на доработку',edited:'изменено',document_saved:'изменён общий документ',state:'смена статуса'}[e.kind] || e.kind)}</p>`).join('') || `<p>Записей пока нет.</p>`}</div>`, true);
   }
   function submitForm(a) {
     const t = task(a.task_id);
@@ -707,8 +765,8 @@
   function reviewForm(a) {
     const p = profile(a.user_id);
     const shared=(data.attachments||[]).some(item=>item.context==='task'&&item.task_id===a.task_id&&isOffice(item));
-    return modalFrame('Проверка результата', `${p.full_name} · ${task(a.task_id)?.title || ''}`, `<div class="detail-block"><h4>Выполнено сотрудником</h4><p>${esc(a.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', a.id)}</div>${shared?`<div class="detail-block"><h4>Общие документы поручения</h4><p class="quiet">Откройте и проверьте изменения перед принятием результата.</p>${fileLinks('task',a.task_id)}</div>`:''}
-      ${a.feedback_note || (data.attachments || []).some(file => file.context === 'feedback' && file.assignment_id === a.id) ? `<div class="detail-block"><h4>Предыдущий комментарий</h4>${a.feedback_note ? `<p>${esc(a.feedback_note)}</p>` : ''}${fileLinks('feedback', a.id)}</div>` : ''}
+    return modalFrame('Проверка результата', `${p.full_name} · ${task(a.task_id)?.title || ''}`, `<div class="detail-block"><h4>Выполнено сотрудником</h4><div class="detail-creator">${avatar(p.id)}<strong>${esc(p.full_name)}</strong></div><p>${linkify(a.submission_note || 'Описание не добавлено.')}</p>${fileLinks('submission', a.id)}</div>${shared?`<div class="detail-block"><h4>Общие документы поручения</h4><p class="quiet">Откройте и проверьте изменения перед принятием результата.</p>${fileLinks('task',a.task_id)}</div>`:''}
+      ${a.feedback_note || (data.attachments || []).some(file => file.context === 'feedback' && file.assignment_id === a.id) ? `<div class="detail-block"><h4>Предыдущий комментарий</h4>${a.feedback_note ? `<p>${linkify(a.feedback_note)}</p>` : ''}${fileLinks('feedback', a.id)}</div>` : ''}
       ${a.status === 'submitted' ? `<form id="review-form" data-id="${esc(a.id)}"><div class="field"><label>Комментарий для исполнителя</label><textarea name="note" maxlength="5000" placeholder="Что исправить или дополнить"></textarea><span class="hint">Для доработки укажите текст или приложите голосовое либо файл.</span></div>${uploadField()}<div class="modal-actions"><button type="button" class="button danger" data-action="review-decide" data-decision="revision">Вернуть на доработку</button><button type="button" class="button teal" data-action="review-decide" data-decision="approved">Принять результат</button></div></form>` : `<div class="pill green">${statuses[a.status]?.[0] || 'Обработано'}</div>`}`);
   }
   function userForm(p) {
@@ -804,6 +862,46 @@
     return `${me().id}/${uid()}${ext ? `.${ext}` : ''}`;
   };
   const storageUrl = path => `${base}/storage/v1/object/college-files/${path.split('/').map(encodeURIComponent).join('/')}`;
+  const avatarStorageUrl = path => `${base}/storage/v1/object/college-avatars/${path.split('/').map(encodeURIComponent).join('/')}`;
+  async function resizedAvatar(file) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5242880) throw new Error('Выберите JPG, PNG или WebP размером до 5 МБ');
+    const image = await createImageBitmap(file).catch(() => { throw new Error('Не удалось прочитать фотографию'); });
+    try {
+      const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 256;
+      const side = Math.min(image.width, image.height), x = (image.width - side) / 2, y = (image.height - side) / 2;
+      canvas.getContext('2d').drawImage(image, x, y, side, side, 0, 0, 256, 256);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .86));
+      if (!blob) throw new Error('Не удалось подготовить фотографию');
+      return new File([blob], 'avatar.webp', { type: 'image/webp' });
+    } finally { image.close?.(); }
+  }
+  async function uploadAvatar(file) {
+    const resized = await resizedAvatar(file), previous = me().avatar_path;
+    if (demo) {
+      const url = await new Promise((resolve,reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Фото не сохранилось')); reader.readAsDataURL(resized); });
+      me().avatar_data = url; await reload(); flash('Фото профиля обновлено'); return;
+    }
+    const path = `${me().id}/${uid()}.webp`;
+    showUploadProgress('Загружаю фото профиля…');
+    try {
+      if (session?.expires_at && session.expires_at * 1000 - Date.now() < 65000) await refreshToken();
+      const response = await fetch(avatarStorageUrl(path), { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${session.access_token}`, 'Content-Type': resized.type, 'x-upsert': 'false' }, body: resized });
+      if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.message || error.error || 'Не удалось загрузить фото. Выполните 09_social_chat.sql в Supabase.'); }
+      try { await rpc('set_my_avatar', { p_path: path }); }
+      catch (error) { await fetch(avatarStorageUrl(path), { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined); throw error; }
+      if (previous) await fetch(avatarStorageUrl(previous), { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined);
+      if (previous && avatarUrls.has(previous)) { URL.revokeObjectURL(avatarUrls.get(previous)); avatarUrls.delete(previous); }
+      await reload(); flash('Фото профиля обновлено');
+    } finally { hideUploadProgress(); }
+  }
+  async function removeAvatar() {
+    const previous = me().avatar_path;
+    if (demo) { delete me().avatar_data; await reload(); flash('Фото удалено'); return; }
+    await rpc('set_my_avatar', { p_path: null });
+    if (previous) await fetch(avatarStorageUrl(previous), { method: 'DELETE', headers: { apikey: key, Authorization: `Bearer ${session.access_token}` } }).catch(() => undefined);
+    if (previous && avatarUrls.has(previous)) { URL.revokeObjectURL(avatarUrls.get(previous)); avatarUrls.delete(previous); }
+    await reload(); flash('Фото удалено');
+  }
   function showUploadProgress(label, percent = null) {
     if (demo) return;
     let panel = $('upload-progress');
@@ -980,16 +1078,15 @@
     if (duration > 0) audio.currentTime = Math.min(duration, fraction * duration);
     updateVoicePlayers();
   }
-  async function openAttachment(id) {
+  async function openAttachment(id, previewOnly = false) {
     const item = data.attachments.find(a => a.id === id); if (!item) return;
     const safePreview = /^(image\/(png|jpeg|webp|gif)|audio\/(mpeg|ogg|wav|webm|mp4)|video\/(mp4|webm|ogg)|application\/pdf)$/.test(item.mime_type.split(';')[0]);
-    const preview = safePreview ? window.open('about:blank', '_blank') : null;
-    let file;
+    if (previewOnly && !safePreview) throw new Error('Предварительный просмотр этого формата недоступен');
+    const preview = previewOnly ? window.open('about:blank', '_blank') : null;
     try {
-      file = await attachmentBlob(item);
-      const url = URL.createObjectURL(file);
-      if (safePreview && preview) { preview.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 300000); }
-      else { preview?.close(); const a = document.createElement('a'); a.href = url; a.download = item.file_name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
+      const file = await attachmentBlob(item);
+      if (previewOnly && preview) { const url = URL.createObjectURL(file); preview.location.href = url; setTimeout(() => URL.revokeObjectURL(url), 300000); }
+      else blobDownload(item.file_name, file);
     } catch (e) { preview?.close(); throw e; }
   }
   async function loadOfficeScript(server) {
@@ -1276,6 +1373,16 @@
   async function selectChat(id) {
     state.selectedChat = id; state.chatDraft = ''; state.chatPicker = false;
     await markChatRead(id);
+    await reload();
+  }
+  async function setReaction(kind, target, emoji) {
+    if (!['message', 'attachment'].includes(kind) || !emojis.includes(emoji)) throw new Error('Недопустимая реакция');
+    const existing = (data.reactions || []).find(r => r.user_id === me().id && (kind === 'message' ? r.message_id === target : r.attachment_id === target));
+    if (demo) {
+      data.reactions = (data.reactions || []).filter(r => r !== existing);
+      if (existing?.emoji !== emoji) data.reactions.push({ id: uid(), message_id: kind === 'message' ? target : null, attachment_id: kind === 'attachment' ? target : null, user_id: me().id, emoji, created_at: new Date().toISOString() });
+    } else await rpc('set_reaction', { p_message: kind === 'message' ? target : null, p_attachment: kind === 'attachment' ? target : null, p_emoji: emoji });
+    state.reactionPicker = '';
     await reload();
   }
   async function saveMessage(form) {
@@ -1616,10 +1723,14 @@
     if (action === 'chat-picker') { state.chatPicker=!state.chatPicker; state.chatPickerSearch=''; render(); if(state.chatPicker) $('chat-picker-search')?.focus(); return; }
     if (action === 'chat-readers') { state.modal={type:'chat-readers',id}; render(); return; }
     if (action === 'message-readers') { state.modal={type:'message-readers',id}; render(); return; }
+    if (action === 'reaction-picker') { state.reactionPicker = state.reactionPicker === `${node.dataset.kind}:${id}` ? '' : `${node.dataset.kind}:${id}`; render(); return; }
+    if (action === 'reaction-set') return setReaction(node.dataset.kind, id, node.dataset.emoji);
     if (action === 'message-edit') { const msg=(data.messages||[]).find(m=>m.id===id); if(msg?.sender_id!==me().id||msg.deleted_at) throw new Error('Изменить можно только своё сообщение'); state.modal={type:'message-edit',id}; render(); return; }
     if (action === 'message-delete') return deleteMessage(id);
     if (action === 'open-file') return openAttachment(id);
+    if (action === 'preview-file') return openAttachment(id, true);
     if (action === 'remove-file') return removeAttachment(id);
+    if (action === 'avatar-remove') return removeAvatar();
     if (action === 'record') return recordAudio(node.dataset.target);
     if (action === 'import-open') { state.importRows = null; state.modal = { type: 'import' }; render(); return; }
     if (action === 'import-run') return runImport();
@@ -1635,11 +1746,12 @@
       if (demo) n.read_at = new Date().toISOString(); else await rpc('mark_notifications', { p_ids: [id] });
       state.notifyOpen = false;
       if (n.task_id) { state.view = 'tasks'; state.modal = { type: 'detail', id: n.task_id }; }
-      else if (n.conversation_id) { state.view = 'chat'; state.selectedChat = n.conversation_id; }
+      else if (n.conversation_id) { state.view = 'chat'; state.selectedChat = n.conversation_id; await markChatRead(n.conversation_id); }
       await reload(); return;
     }
     if (action === 'signout') {
       if (demo) { flash('Для просмотра другой роли выберите сотрудника в верхней панели.'); return; }
+      await setPresence(false);
       await request('/auth/v1/logout', { method: 'POST' }).catch(() => undefined);
       resetSession(); render(); return;
     }
@@ -1708,7 +1820,8 @@
       else if (target.id === 'month-basis') { state.monthBasis = target.value; state.monthFilter = ''; localStorage.setItem('fshk-month-basis', target.value); render(); }
       else if (target.id === 'task-month-filter') { state.monthFilter = target.value; render(); }
       else if (target.id === 'office-sheet-select') { state.officeDraft.sheet=Number(target.value)||0; render(); }
-      else if (target.id === 'demo-role') { if(state.modal?.type?.startsWith('office')&&!closeOffice()) {target.value=me().id;return;} stopRecording(true); stopVoice(); data.me = data.profiles.find(p => p.id === target.value); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.modal = null; state.pendingFiles = []; state.chatFiles = []; state.selectedChat = data.conversations.find(c => c.kind === 'channel' && !c.target_role)?.id; state.view = 'dashboard'; saveDemo(); render(); }
+      else if (target.id === 'demo-role') { if(state.modal?.type?.startsWith('office')&&!closeOffice()) {target.value=me().id;return;} stopRecording(true); stopVoice(); data.me = data.profiles.find(p => p.id === target.value); data.me.last_seen_at = new Date().toISOString(); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.modal = null; state.pendingFiles = []; state.chatFiles = []; state.selectedChat = data.conversations.find(c => c.kind === 'channel' && !c.target_role)?.id; state.view = 'dashboard'; saveDemo(); render(); }
+      else if (target.id === 'avatar-input') { if (target.files?.[0]) await uploadAvatar(target.files[0]); target.value = ''; }
       else if (target.id === 'modal-files') { state.pendingFiles.push(...target.files); updatePendingFiles('modal'); target.value = ''; }
       else if (target.hasAttribute('data-chat-files')) { state.chatFiles.push(...target.files); updatePendingFiles('chat'); target.value = ''; }
       else if (target.id === 'import-csv') { state.importRows = parseCSV(await target.files[0].text()); render(); }
@@ -1734,13 +1847,17 @@
     if (!/^https:\/\//.test(base) || !key) { el.innerHTML = '<div class="boot">Проверьте URL и ключ проекта в config.js.</div>'; return; }
     try {
       session = JSON.parse(localStorage.getItem('fshk-session') || 'null');
-      if (session) {await loadData();await ensureSchoolYear();if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();}
+      if (session) {await setPresence(true);await loadData();await ensureSchoolYear();if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();}
     } catch (e) { resetSession(); flash(e.message || 'Войдите снова', true); }
     render();
     setInterval(async () => {
       if (!session || document.hidden || state.busy || state.modal || state.recorder || document.activeElement?.matches('input,textarea,select,[contenteditable]')) return;
-      try { await loadData(); if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();if(state.view==='chat'||state.chatMini) await markChatRead(); render(); } catch (e) { if (String(e.message).includes('Сеанс')) { resetSession(); render(); } }
+      try { await setPresence(true); await loadData(); if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData();if(state.view==='chat'||state.chatMini) await markChatRead(); render(); } catch (e) { if (String(e.message).includes('Сеанс')) { resetSession(); render(); } }
     }, 30000);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!session) return;
+    void setPresence(!document.hidden).then(async () => { if (!document.hidden) { await loadData(); render(); } }).catch(() => undefined);
+  });
   boot();
 })();
