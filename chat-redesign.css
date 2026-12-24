@@ -1,4 +1,4 @@
-/* Чат: просторная тёмная рабочая область для вкладки и всплывающего окна. */
+/* Чат: размеры и компоновка вкладки и всплывающего окна; палитра в chat-light.css. */
 :is(.view-chat,.mini-panel) .chat-layout{
   --chat-bg:#0b141a;--chat-list:#111b21;--chat-panel:#202c33;--chat-border:#2e3b43;
   --chat-text:#eef3f4;--chat-muted:#a9b9bf;--chat-accent:#35ce9a;

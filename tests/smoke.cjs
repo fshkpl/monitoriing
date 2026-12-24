@@ -207,6 +207,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { nav: 'dashboard' } }, 'nav');
   await click({ dataset: { action: 'mini-chat' } });
   assert.match(app.innerHTML, /class="mini-panel /);
+  assert.match(app.innerHTML, /class="mini-launch opened" data-action="mini-chat" aria-label="Свернуть чат" aria-expanded="true"/);
   assert.match(app.innerHTML, /id="chat-search"/);
   assert.match(app.innerHTML, /id="mini-messages"/);
   await click({ dataset: { action: 'mini-expand' } });
@@ -219,6 +220,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { action: 'chat-filter', value: 'unread' } });
   assert.match(app.innerHTML, /Непрочитанных диалогов нет/);
   await click({ dataset: { action: 'chat-filter', value: 'all' } });
+  await click({ dataset: { action: 'mini-chat' } });
+  assert.doesNotMatch(app.innerHTML, /class="mini-panel /);
+  assert.match(app.innerHTML, /class="mini-launch " data-action="mini-chat" aria-label="Открыть чат/);
 
   await click({ dataset: { action: 'review-open', id: 'a3' } });
   await click({ dataset: { action: 'record', target: 'modal' } });
