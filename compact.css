@@ -72,13 +72,15 @@
 .att-tag{font-size:12px;padding:3px 6px}
 .att-bulk{margin:0 0 7px}
 .att-roster{max-height:none;overflow:visible;display:grid;gap:4px;padding:0}
-.att-student{display:grid;grid-template-columns:minmax(145px,.9fr) minmax(0,1.15fr);align-items:center;gap:6px;padding:5px 7px;border-left-width:4px}
+.att-student{display:grid;grid-template-columns:minmax(160px,.8fr) minmax(0,1.6fr) auto;align-items:center;gap:6px;padding:5px 7px;border-left-width:4px}
 .att-student-head{gap:5px;margin:0;min-width:0}
 .att-student-head b{font-size:13px;line-height:1.2}
 .att-student-head small{font-size:11px;line-height:1.2}
 .att-number{flex:0 0 22px;width:22px;height:22px;font-size:12px}
 .att-icon{flex:0 0 25px;width:25px;height:25px;border-radius:6px;font-size:16px;line-height:1}
-.att-status-buttons{padding:0;gap:3px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.att-status-buttons{padding:0;gap:3px;flex-wrap:wrap;justify-content:flex-start;min-width:0}
+.att-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:3px;white-space:nowrap}
+.att-row-actions .att-icon{width:30px;height:32px;flex:0 0 30px}
 .att-status,.att-clear{min-height:30px;padding:3px 5px;font-size:13px;line-height:1.15}
 .att-clear{font-size:17px;padding:0 7px}
 .att-metrics{gap:6px}
@@ -170,4 +172,5 @@ html.large-text .att-status{min-height:38px}
 @media(max-width:900px){.att-main{grid-template-columns:1fr}.att-main>.card:first-child{position:static}.view-chat .chat-layout{grid-template-columns:minmax(150px,190px) minmax(0,1fr)}}
 @media(max-width:600px){.main{padding:9px 10px 87px}.hero-compact{justify-content:flex-start}.hero-compact h1{display:none}.hero-compact .hero-actions{width:100%}.hero-compact .glass-tab{font-size:12px;padding:6px}.page-title{align-items:flex-start}.view-tasks .page-title,.view-review .page-title{align-items:flex-start}.task-order-bar .filter{min-width:0;width:100%}.att-selectors label{flex:1 1 130px}.att-selectors .filter{min-width:0;width:100%}.att-student{grid-template-columns:1fr;gap:5px}.att-status-buttons{justify-content:stretch}.att-status{flex:1 1 20%;min-width:0;white-space:normal}.view-chat .chat-layout{grid-template-columns:1fr;height:clamp(650px,calc(100dvh - 115px),840px)}.chat-list{flex:0 0 45px;padding:5px}.chat-entry{min-height:32px}.message{max-width:94%}.message-foot .reaction-strip{gap:1px}.message-foot .reaction-chip{padding:1px 3px}.mini-panel .message{max-width:98%}}
 @media(max-width:380px){.att-status{flex-basis:40%}.message-foot{flex-wrap:wrap}.message-foot .when{margin-right:auto}}
+@media(max-width:600px){.att-student{grid-template-columns:minmax(0,1fr) auto}.att-student-head{grid-column:1/-1}.att-status-buttons{grid-column:1;justify-content:flex-start}.att-row-actions{grid-column:2}}
 @media(max-width:600px){.main.view-chat{height:calc(100dvh - 60px);max-height:calc(100dvh - 60px);padding-bottom:8px}.view-chat .chat-layout{height:100%;min-height:0}.att-holiday-grid{gap:3px}.att-holiday-weekday{font-size:11px}.att-holiday-check{min-height:39px;padding:2px;font-size:12px}.att-holiday-empty{min-height:39px}}

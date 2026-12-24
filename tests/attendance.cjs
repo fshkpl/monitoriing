@@ -20,6 +20,11 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   await click({nav:'attendance'},true);
   assert.match(app.innerHTML,/Посещаемость/);
   assert.match(app.innerHTML,/Арина Смирнова/);
+  const studentName=app.innerHTML.indexOf('Арина Смирнова');
+  const studentMark=app.innerHTML.indexOf('data-action="att-mark" data-id="demo-s1"');
+  const studentNote=app.innerHTML.indexOf('data-action="att-notes-open" data-id="demo-s1"');
+  const studentEdit=app.innerHTML.indexOf('data-action="att-student-open" data-id="demo-s1"');
+  assert.ok(studentName>=0&&studentName<studentMark&&studentMark<studentNote&&studentNote<studentEdit);
   const today=localDay();
   const markDay=Array.from({length:Number(today.slice(8))},(_,i)=>`${today.slice(0,7)}-${String(i+1).padStart(2,'0')}`)
     .reverse().find(day=>![0,6].includes(new Date(`${day}T12:00:00Z`).getUTCDay()));
