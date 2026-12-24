@@ -33,9 +33,18 @@ async function click(dataset, nav = false) {
 async function change(id, value, field) { await handlers.change({ target: { id, value, dataset: field ? { designField: field } : {} } }); }
 
 (async () => {
+  assert.match(app.innerHTML, /data-nav="settings"/);
+  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="design"/);
+  await click({ nav: 'settings' }, true);
+  assert.match(app.innerHTML, /Хранилище Supabase/);
+  assert.match(app.innerHTML, /Демонстрационный режим/);
   assert.match(app.innerHTML, /data-nav="design"/);
+  await change('storage-plan', 'pro');
+  assert.equal(cache.get('fshk-storage-plan'), 'pro');
   await click({ nav: 'design' }, true);
   assert.match(app.innerHTML, /Режим дизайна/);
+  assert.match(app.innerHTML, /Настройки → Режим дизайна/);
+  assert.match(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="settings" class="active"/);
   await change('design-scope', 'teacher');
   assert.match(app.innerHTML, /data-ui-zone="dashboard-employee"|Обзор исполнителя/);
   await change('', '#80ffde', 'accent');
@@ -54,7 +63,7 @@ async function change(id, value, field) { await handlers.change({ target: { id, 
   await click({ nav: 'dashboard' }, true);
   assert.deepEqual(latestZone.children.map(node => node.dataset.uiBlock), ['activity', 'overview', 'assignments', 'people']);
   await change('demo-role', 'd4');
-  assert.doesNotMatch(app.innerHTML, /data-nav="design"/);
+  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="settings"/);
   assert.equal(css['--ui-font-size'], '19px');
   assert.equal(css['--ui-card-pad'], '10px');
   await click({ nav: 'design' }, true); // Запрос в обход меню не открывает редактор.
@@ -66,5 +75,8 @@ async function change(id, value, field) { await handlers.change({ target: { id, 
   assert.equal(JSON.parse(cache.get('fshk-demo')).settings.ui_design.themes.teacher.fontSize, 19); // Пока только черновик.
   await click({ action: 'design-cancel' });
   assert.match(app.innerHTML, /value="19"/);
+  await click({ nav: 'settings' }, true);
+  assert.match(app.innerHTML, /Хранилище Supabase/);
+  assert.match(app.innerHTML, /Открыть режим дизайна/);
   console.log('PASS: директорский режим, роли, контраст, сохранение, раскладка, отмена и запрет сотруднику');
 })().catch(error => { console.error(error); process.exitCode = 1; });

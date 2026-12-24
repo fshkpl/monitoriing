@@ -1,0 +1,22 @@
+.storage-panel{margin-top:13px}
+.storage-panel .card-head{gap:12px;align-items:center}
+.storage-panel .card-head h3{margin:0}
+.storage-panel .card-head .button{margin-left:auto}
+.storage-controls{display:flex;align-items:end;gap:11px;flex-wrap:wrap;margin:11px 0}
+.storage-controls label{display:grid;gap:5px;min-width:190px;font-size:13px;font-weight:750;color:var(--ui-ink,#17283c)}
+.storage-controls select{min-height:37px}
+.storage-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
+.storage-metric{min-width:0;padding:13px;border:1px solid #cbd9de;border-radius:12px;background:#f8fbfc}
+.storage-metric strong{display:block;font-size:clamp(20px,2vw,27px);line-height:1.15;color:#173b4c;overflow-wrap:anywhere}
+.storage-metric span{display:block;margin-top:6px;font-size:13px;line-height:1.35;color:#3d5967}
+.storage-track{height:13px;overflow:hidden;border-radius:999px;background:#d6e0e5;border:1px solid #c3d2d9}
+.storage-track span{display:block;height:100%;min-width:0;border-radius:inherit;background:linear-gradient(90deg,#17a383,#128a8f)}
+.storage-panel.near-limit .storage-track span{background:linear-gradient(90deg,#cf8935,#ba6036)}
+.storage-panel.over-limit .storage-track span{background:#c14455}
+.storage-line{display:flex;justify-content:space-between;gap:12px;margin:7px 0 0;font-size:12px;font-weight:750;color:#395568}
+.storage-details{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.storage-details span{padding:6px 9px;border-radius:8px;background:#e8f0f2;color:#23495a;font-size:12px;font-weight:650}
+.storage-note{margin:12px 0 0;font-size:13px;line-height:1.5;color:#425c69}
+.storage-note a{color:#195b87;text-decoration:underline;text-underline-offset:2px;font-weight:750}
+.storage-alert{padding:13px;border:1px solid #e8c8ab;border-radius:11px;background:#fff5e8;color:#70451f;font-size:13px;line-height:1.5}
+@media(max-width:700px){.storage-summary{grid-template-columns:1fr}.storage-panel .card-head{flex-wrap:wrap}.storage-panel .card-head .button{margin-left:0}.storage-controls label{width:100%}}

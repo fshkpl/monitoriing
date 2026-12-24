@@ -59,6 +59,13 @@
   const fmtTime = date => fmt(date, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const localInput = date => { const d = new Date(date || Date.now() + 7 * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const clock = seconds => { const n = Math.max(0, Math.floor(Number(seconds) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
+  const storageSize = value => {
+    const bytes = Math.max(0, Number(value) || 0);
+    if (bytes < 1000) return `${Math.round(bytes)} Б`;
+    const unit = bytes >= 1e9 ? 'ГБ' : bytes >= 1e6 ? 'МБ' : 'КБ';
+    const amount = bytes / ({ 'ГБ': 1e9, 'МБ': 1e6, 'КБ': 1e3 }[unit]);
+    return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: amount < 10 ? 2 : 1 }).format(amount)} ${unit}`;
+  };
   const monthKey = value => {
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Qyzylorda', year: 'numeric', month: '2-digit' }).formatToParts(new Date(value));
     return `${parts.find(p => p.type === 'year').value}-${parts.find(p => p.type === 'month').value}`;
@@ -87,6 +94,7 @@
   let data = {};
   const state = { view: 'dashboard', period: 'year', largeText: localStorage.getItem('fshk-large-text') === '1', modal: null, selectedChat: null, chatMini: false, chatExpanded: false, chatSearch: '', chatFilter: 'all', notifyOpen: false, taskFilter: 'all', taskSort: localStorage.getItem('fshk-task-sort') || 'due_asc', groupByMonth: localStorage.getItem('fshk-task-groups') !== '0', monthBasis: localStorage.getItem('fshk-month-basis') || 'due_at', monthFilter: '', collapsedMonths: savedFoldedMonths(), search: '', chartLines: { done: true, onTime: true, overdue: true }, taskChartLines: { approved: true, late: true, review: false }, chartPage: 0, chatPicker: false, chatPickerSearch: '', reactionPicker: '', pendingFiles: [], chatFiles: [], chatDraft: '', recorder: null, recordingTarget: null, recordingStarted: 0, recordingSeconds: 0, recordTimer: null, recordingGeneration: 0, recordCompletion: null, importRows: null, importReport: null, busy: false, playback: null, loadingVoiceId: null, voiceDurations: {}, voiceGeneration: 0 };
   Object.assign(state, { designScope: 'all', designPage: 'dashboard', designDraft: null, designDrag: null });
+  Object.assign(state, { storagePlan: localStorage.getItem('fshk-storage-plan') === 'pro' ? 'pro' : 'free', storageUsage: null, storageLoading: false, storageError: '' });
   state.officeDraft = null;
   Object.assign(state,{attYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attLines:{visited:true,absent:true,sick:true,left_early:true}});
   let officeEditor = null, officeScriptPromise = null;
@@ -300,6 +308,27 @@
     if (!state.selectedChat || !conversations.some(c => c.id === state.selectedChat)) state.selectedChat = conversations.find(c => c.kind === 'channel' && !c.target_role)?.id || conversations[0]?.id;
   }
   async function reload() { if (demo) saveDemo(); else await loadData(); render(); }
+  async function refreshStorageUsage() {
+    if (!isDirector()) return;
+    state.storageLoading = true;
+    state.storageError = '';
+    render();
+    try {
+      if (demo) { state.storageUsage = null; return; }
+      const snapshot = await rpc('storage_usage_snapshot', {});
+      if (!snapshot || !Number.isFinite(Number(snapshot.bytes)) || Number(snapshot.bytes) < 0)
+        throw new Error('Supabase не вернул сведения о хранилище');
+      state.storageUsage = snapshot;
+    } catch (error) {
+      state.storageUsage = null;
+      state.storageError = /PGRST202|could not find|404/i.test(error.message || '')
+        ? 'Нужно выполнить supabase/13_storage_usage.sql в SQL Editor проекта Supabase.'
+        : error.message || 'Не удалось проверить хранилище';
+    } finally {
+      state.storageLoading = false;
+      render();
+    }
+  }
 
   function initDemo() {
     try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.reactions ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.me.last_seen_at = new Date().toISOString(); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
@@ -680,9 +709,24 @@
   }
   function settingsView() {
     const roleSettings = data.settings?.analytics_roles || [];
-    return `<div class="page-title"><div><h2>Настройки платформы</h2><p>Доступ к аналитике и получение заданий директором</p></div></div>
+    const quota = state.storagePlan === 'pro' ? 100e9 : 1e9;
+    const usage = state.storageUsage, used = Math.max(0, Number(usage?.bytes) || 0);
+    const percent = Math.min(100, Math.round(used / quota * 100));
+    const storageBody = demo ? '<div class="storage-alert">Демонстрационный режим. Объём реального Supabase появится здесь при входе в рабочую платформу.</div>'
+      : state.storageLoading ? '<div class="storage-alert">Проверяем занятое место в Supabase…</div>'
+      : state.storageError ? `<div class="storage-alert">${esc(state.storageError)}</div>`
+      : usage ? `<div class="storage-summary"><div class="storage-metric"><strong>${storageSize(used)}</strong><span>Занято в этом проекте</span></div><div class="storage-metric"><strong>${storageSize(Math.max(0, quota - used))}</strong><span>Ориентировочно осталось</span></div><div class="storage-metric"><strong>${Number(usage.objects || 0).toLocaleString('ru-RU')}</strong><span>Файлов в корзинах</span></div></div>
+        <div class="storage-track" role="progressbar" aria-label="Заполнено хранилище" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><span style="width:${percent}%"></span></div>
+        <div class="storage-line"><span>${percent}% от выбранного ориентира</span><span>${storageSize(quota)}</span></div>
+        <div class="storage-details"><span>Документы и вложения: ${storageSize(usage.file_bytes)}</span><span>Аватары: ${storageSize(usage.avatar_bytes)}</span>${used > Number(usage.file_bytes || 0) + Number(usage.avatar_bytes || 0) ? `<span>Другие корзины: ${storageSize(used - Number(usage.file_bytes || 0) - Number(usage.avatar_bytes || 0))}</span>` : ''}</div>
+        <p class="storage-note">Проверено: ${esc(fmtTime(usage.checked_at))}. Учтены все файлы и версии в корзинах этого проекта.</p>` : '<div class="storage-alert">Нажмите «Обновить», чтобы проверить хранилище.</div>';
+    return `<div class="page-title"><div><h2>Настройки платформы</h2><p>Доступ, хранилище и оформление интерфейса</p></div></div>
     <div class="grid-2"><div class="card card-pad"><div class="card-head"><h3>Статистика для сотрудников</h3></div><p class="muted" style="font-size:12px">По умолчанию её видят директор, администрация и рабочий персонал.</p><form id="settings-analytics"><div class="checkboxes">${[['teacher', 'Преподаватели'], ['master', 'Мастера'], ['curator', 'Кураторы']].map(([v, label]) => `<label class="checkchip"><input type="checkbox" name="stats" value="${v}" ${roleSettings.includes(v) ? 'checked' : ''}> ${label}</label>`).join('')}</div><button class="button primary" style="margin-top:15px">Сохранить доступ</button></form></div>
     <div class="card card-pad"><div class="card-head"><h3>Задания для директора</h3></div><p class="muted" style="font-size:12px">При выключенной настройке сотрудники не смогут назначить директору поручение.</p><label class="checkchip"><input id="allow-director" type="checkbox" ${data.settings?.allow_director_assignments ? 'checked' : ''}> Получать поручения от сотрудников</label></div></div>
+    <div class="card card-pad storage-panel ${usage && !state.storageLoading && !state.storageError ? used >= quota ? 'over-limit' : used >= quota * .8 ? 'near-limit' : '' : ''}"><div class="card-head"><h3>Хранилище Supabase</h3><button class="button small" type="button" data-action="storage-refresh" ${state.storageLoading ? 'disabled' : ''}>${ico('clock', 15)} Обновить</button></div>
+      <p class="muted">Сколько места занимают документы, фото, голосовые, архивы и аватары в этом проекте.</p>
+      <div class="storage-controls"><label>Тариф для расчёта остатка<select class="filter" id="storage-plan"><option value="free" ${state.storagePlan === 'free' ? 'selected' : ''}>Free · 1 ГБ</option><option value="pro" ${state.storagePlan === 'pro' ? 'selected' : ''}>Pro · 100 ГБ</option></select></label><span class="quiet">Выбор меняет только шкалу на этом устройстве, а не ваш тариф Supabase.</span></div>
+      ${storageBody}<p class="storage-note">Лимит файлов общий для всей организации Supabase. Если у вас есть другие проекты, точный общий остаток смотрите в <a href="https://supabase.com/dashboard/org/_/usage" target="_blank" rel="noopener noreferrer">Supabase → Usage</a>. Трафик скачивания и база данных считаются отдельно.</p></div>
     <div class="card card-pad" style="margin-top:13px"><div class="card-head"><h3>Управление сотрудниками</h3></div><p class="muted" style="font-size:12px">Создание аккаунтов, выбор роли, назначение куратором и учебных групп.</p><div class="title-actions" style="justify-content:flex-start"><button class="button" data-nav="people">Сотрудники →</button><button class="button" data-nav="groups">Учебные группы →</button></div></div>
     <div class="card card-pad" style="margin-top:13px"><div class="card-head"><h3>Оформление интерфейса</h3></div><p class="muted">Цвета, читаемость, размеры и порядок блоков для всех сотрудников или для каждой роли отдельно.</p><button class="button primary" data-nav="design">${ico('design', 17)} Открыть режим дизайна</button></div>`;
   }
@@ -701,7 +745,7 @@
     const list = blocks.length ? `<div class="design-reorder" role="list" aria-label="Порядок блоков">${currentOrder.map((id, i) => `<div class="design-row" role="listitem" draggable="true" data-design-block="${id}" data-design-zone="${zone}"><span class="design-grip" aria-hidden="true">⠿</span><span class="design-row-number">${i + 1}</span><strong>${esc(labelFor(id))}</strong><div class="design-move"><button type="button" data-action="design-move" data-block="${id}" data-step="-1" ${i === 0 ? 'disabled' : ''} aria-label="Переместить ${esc(labelFor(id))} выше">↑</button><button type="button" data-action="design-move" data-block="${id}" data-step="1" ${i === currentOrder.length - 1 ? 'disabled' : ''} aria-label="Переместить ${esc(labelFor(id))} ниже">↓</button></div></div>`).join('')}</div>` : `<p class="quiet">В этом разделе отдельные блоки закреплены по порядку, чтобы таблицы и формы оставались удобными. Цвета и размеры изменятся здесь тоже.</p>`;
     const pageOptions = designPages.filter(([id]) => scope === 'all' || scope === 'director' || !(['reports', 'groups'].includes(id) && scope !== 'administration') && !(id === 'attendance-analytics' && !['administration', 'staff'].includes(scope)) && !(id === 'review' && !['administration', 'staff'].includes(scope)) && !(id === 'attendance' && !['administration', 'staff', 'curator'].includes(scope)) && !(id === 'analytics' && ['teacher', 'master', 'curator'].includes(scope) && !(data.settings?.analytics_roles || []).includes(scope)));
     const previewMenu = pageOptions.filter(([id]) => !['profile', 'attendance-analytics'].includes(id)).slice(0, 5);
-    return `<div class="page-title"><div><h2>Режим дизайна</h2><p>Оформление всех разделов и отдельные варианты для ролей</p></div><span class="pill blue">Доступно только директору</span></div>
+    return `<div class="page-title"><div><h2>Режим дизайна</h2><p>Настройки → Режим дизайна · оформление всех разделов и ролей</p></div><div class="title-actions"><button class="button" type="button" data-nav="settings">← К настройкам</button><span class="pill blue">Доступно только директору</span></div></div>
       <div class="card card-pad design-intro"><div><strong>Как это работает</strong><p>«Все сотрудники» задаёт общий вид. Настройки отдельной роли заменяют только выбранные параметры. Здесь можно просмотреть вариант до сохранения; после сохранения сотрудники увидят его при следующем обновлении страницы.</p></div><button class="button primary" type="button" data-action="design-save">Сохранить оформление</button></div>
       <div class="design-selectors card card-pad"><label>Кому показывать<select id="design-scope" class="filter">${Object.entries(designScopes).map(([id, label]) => `<option value="${id}" ${scope === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>Раздел для просмотра<select id="design-page" class="filter">${pageOptions.map(([id, label]) => `<option value="${id}" ${state.designPage === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${zones.length > 1 ? `<label>Часть страницы<select id="design-zone" class="filter">${zones.map(id => `<option value="${id}" ${zone === id ? 'selected' : ''}>${names[id] || id}</option>`).join('')}</select></label>` : ''}</div>
       <div class="design-workspace"><div class="design-panel card card-pad"><div class="card-head"><h3>Цвета и размеры</h3></div><div class="design-fields">${colorControl('accent', 'Цвет кнопок и выделений')}${colorControl('background', 'Фон страницы')}${colorControl('surface', 'Фон карточек')}${colorControl('ink', 'Цвет текста')}${rangeControl('fontSize', 'Размер текста', 14, 20, ' px')}${rangeControl('radius', 'Скругление карточек', 8, 26, ' px')}${rangeControl('sidebarWidth', 'Ширина меню', 218, 318, ' px')}<label class="design-control"><span>Плотность интерфейса</span><select class="filter" data-design-field="density"><option value="0" ${theme.density === 0 ? 'selected' : ''}>Компактно</option><option value="1" ${theme.density === 1 ? 'selected' : ''}>Сбалансированно</option><option value="2" ${theme.density === 2 ? 'selected' : ''}>Просторно</option></select></label></div><p class="quiet">Слишком светлые кнопки и слишком тёмные карточки автоматически приводятся к читаемому контрасту. Кнопка «Крупный текст» у сотрудников остаётся доступной.</p></div>
@@ -852,13 +896,13 @@
     if (!canManage() && state.view === 'review') state.view = 'dashboard';
     if (!['director','administration'].includes(me().role) && state.view === 'groups') state.view = 'dashboard';
     if (!isDirector() && ['reports', 'settings', 'design'].includes(state.view)) state.view = 'dashboard';
-    const menu = [['dashboard', 'Контроль работы'], ['tasks', 'Поручения'], ['review', 'На проверке'], ['analytics', 'Аналитика'], ['attendance', 'Посещаемость'], ['attendance-analytics', 'Анализ посещаемости'], ['chat', 'Чат'], ['people', 'Сотрудники'], ['groups', 'Учебные группы'], ['reports', 'Отчёты'], ['settings', 'Настройки'], ['design', 'Режим дизайна']]
+    const menu = [['dashboard', 'Контроль работы'], ['tasks', 'Поручения'], ['review', 'На проверке'], ['analytics', 'Аналитика'], ['attendance', 'Посещаемость'], ['attendance-analytics', 'Анализ посещаемости'], ['chat', 'Чат'], ['people', 'Сотрудники'], ['groups', 'Учебные группы'], ['reports', 'Отчёты'], ['settings', 'Настройки']]
       .filter(([id]) => !(['analytics', 'reports'].includes(id) && !canAnalyze()) && !(id === 'review' && !canManage()) && !(id === 'attendance' && !canAttend()) && !(id === 'attendance-analytics' && !canAttendAnalyze()) && !(id === 'groups' && !['director','administration'].includes(me().role)) && !(isDirector() === false && ['reports', 'settings', 'design'].includes(id)));
     const pending = (data.assignments || []).filter(a => a.user_id === me().id && ['assigned', 'revision'].includes(a.status) && task(a.task_id)?.state === 'active').length;
     const toReview = (data.assignments || []).filter(a => a.status === 'submitted' && (isDirector() || task(a.task_id)?.creator_id === me().id) && task(a.task_id)?.state === 'active').length;
     const date = fmt(new Date(), { day: 'numeric', month: 'long', year: 'numeric' });
     const pages = { dashboard, tasks: tasksView, review: reviewQueue, analytics: analyticsView, attendance: attendanceView, 'attendance-analytics': attendanceAnalyticsView, chat: chatView, people: peopleView, groups: groupsView, reports: reportsView, settings: settingsView, design: designView, profile: profileView };
-    el.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="assets/logo.webp" width="49" height="49" alt="Герб колледжа"><div><strong>ФСХК</strong><small>МОНИТОРИНГ ПЛАТФОРМА</small></div></div><nav class="nav">${menu.map(([id, label]) => `<button data-nav="${id}" class="${state.view === id ? 'active' : ''}" title="${label}">${ico(id, 19)}<span>${label}</span>${(id === 'tasks' && pending) || (id === 'review' && toReview) || (id === 'chat' && chatUnread()) ? `<span class="nav-count">${id === 'review' ? toReview : id === 'tasks' ? pending : chatUnread()}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><small>Текущий пользователь</small><b title="${esc(me().full_name)}">${esc(shortName(me().full_name))}</b><button class="button small signout" data-action="signout">${ico('logout', 14)} Выйти</button></div></aside>
+    el.innerHTML = `<div class="shell"><aside class="sidebar"><div class="brand"><img src="assets/logo.webp" width="49" height="49" alt="Герб колледжа"><div><strong>ФСХК</strong><small>МОНИТОРИНГ ПЛАТФОРМА</small></div></div><nav class="nav">${menu.map(([id, label]) => `<button data-nav="${id}" class="${state.view === id || (id === 'settings' && state.view === 'design') ? 'active' : ''}" title="${label}">${ico(id, 19)}<span>${label}</span>${(id === 'tasks' && pending) || (id === 'review' && toReview) || (id === 'chat' && chatUnread()) ? `<span class="nav-count">${id === 'review' ? toReview : id === 'tasks' ? pending : chatUnread()}</span>` : ''}</button>`).join('')}</nav><div class="sidebar-bottom"><small>Текущий пользователь</small><b title="${esc(me().full_name)}">${esc(shortName(me().full_name))}</b><button class="button small signout" data-action="signout">${ico('logout', 14)} Выйти</button></div></aside>
     <main class="main view-${esc(state.view)}"><div class="topbar"><div class="space"></div><span class="date">${date}</span><button class="top-btn" data-action="toggle-text" aria-pressed="${state.largeText}" title="Изменить размер текста">${state.largeText ? 'Аа · Обычный текст' : 'Аа · Крупный текст'}</button>${canAnalyze() ? `<select class="filter" id="period-select" aria-label="Период аналитики"><option value="year" ${state.period === 'year' ? 'selected' : ''}>Этот год</option><option value="month" ${state.period === 'month' ? 'selected' : ''}>Последние 30 дней</option><option value="all" ${state.period === 'all' ? 'selected' : ''}>Всё время</option></select>` : ''}${demo ? `<select class="filter" id="demo-role" aria-label="Демонстрационная роль">${data.profiles.filter(p => p.active).map(p => `<option value="${p.id}" ${p.id === me().id ? 'selected' : ''}>${esc(roles[p.role])}: ${esc(p.full_name)}</option>`).join('')}</select>` : ''}
     <div class="bell-wrap"><button class="top-btn" data-action="notifications" aria-label="Уведомления">${ico('bell', 18)}</button>${unread() ? `<span class="dot">${unread()}</span>` : ''}${state.notifyOpen ? notificationPopup() : ''}</div>
     <button class="user-pill" data-nav="profile" title="${esc(me().full_name)}" aria-label="Профиль: ${esc(me().full_name)}">${avatar(me().id)}<span><b>${esc(shortName(me().full_name))}</b><small class="role">${esc(roles[me().role])}</small></span></button></div>
@@ -1829,6 +1873,7 @@
         render(); return;
       }
     }
+    if (action === 'storage-refresh') { if (isDirector() && state.view === 'settings') await refreshStorageUsage(); return; }
     if (action === 'toggle-text') { state.largeText = !state.largeText; localStorage.setItem('fshk-large-text', state.largeText ? '1' : '0'); render(); return; }
     if (action === 'voice-toggle') return playVoice(id);
     if (action === 'voice-seek') return seekVoice(id, clickEvent, node);
@@ -1932,7 +1977,7 @@
   }
   document.addEventListener('click', async e => {
     const nav = e.target.closest('[data-nav]');
-    if (nav) { try { if(state.modal?.type?.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); if (nav.dataset.nav === 'design') { state.modal = null; openDesign(); return; } if (state.view === 'design') state.designDraft = null; state.view = nav.dataset.nav; state.modal = null; state.notifyOpen = false; state.chatPicker=false; state.pendingFiles = []; if (state.view==='chat') { state.chatMini=false; state.chatExpanded=false; await markChatRead(); } if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData(); render(); } catch(err){flash(err.message||'Не удалось открыть раздел',true);} return; }
+    if (nav) { try { if(state.modal?.type?.startsWith('office')&&!closeOffice()) return; stopRecording(true); stopVoice(); if (nav.dataset.nav === 'design') { state.modal = null; openDesign(); return; } if (state.view === 'design') state.designDraft = null; state.view = nav.dataset.nav; state.modal = null; state.notifyOpen = false; state.chatPicker=false; state.pendingFiles = []; if (state.view==='chat') { state.chatMini=false; state.chatExpanded=false; await markChatRead(); } if(state.view==='attendance'||state.view==='attendance-analytics')await loadAttendanceData(); if(state.view==='settings'&&isDirector())await refreshStorageUsage(); else render(); } catch(err){flash(err.message||'Не удалось открыть раздел',true);} return; }
     const filter = e.target.closest('[data-filter]');
     if (filter) { state.taskFilter = filter.dataset.filter; render(); return; }
     const node = e.target.closest('[data-action]');
@@ -1981,6 +2026,7 @@
       else if (target.id === 'design-zone' && isDirector()) { if (!Object.hasOwn(designBlocks, target.value)) return; state.designZone = target.value; render(); }
       else if (target.dataset?.designField && isDirector() && state.view === 'design') { const field = target.dataset.designField; if (!themeFields.includes(field)) return; (state.designDraft.themes[state.designScope] ||= {})[field] = safeThemeField(field, target.value); render(); }
       else if (target.id === 'period-select') { state.period = target.value; state.chartPage = 0; render(); }
+      else if (target.id === 'storage-plan' && isDirector() && state.view === 'settings') { if (!['free','pro'].includes(target.value)) return; state.storagePlan = target.value; localStorage.setItem('fshk-storage-plan', target.value); render(); }
       else if (target.id === 'att-year') {state.attYear=target.value;state.attMonth=inYear(state.attMonth+'-01',state.attYear)?state.attMonth:yearBounds(state.attYear)[0];state.attDay=state.attMonth+'-01';state.attGroup=null;state.attAnalyticsGroup='all';await loadAttendanceData();render();}
       else if (target.id === 'att-group') {state.attGroup=target.value;state.attCalendarHoldUntil=Date.now()+350;await loadAttendanceData();render();}
       else if (target.id === 'att-analytics-group') {state.attAnalyticsGroup=target.value;render();}
