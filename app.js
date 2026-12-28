@@ -84,7 +84,7 @@
   const groupCollator=new Intl.Collator('ru-RU',{numeric:true,sensitivity:'base'});
   const groupCourse=group=>Number(group.name?.[0])||Number(group.course)||9;
   const sortStudyGroups=groups=>groups.slice().sort((a,b)=>groupCourse(a)-groupCourse(b)||groupCollator.compare(a.name,b.name));
-  const attendanceGroupOptions=(groups,selected)=>[1,2,3].map(course=>{const group=groups.filter(g=>groupCourse(g)===course);return group.length?`<optgroup label="${course} курс">${group.map(g=>`<option value="${esc(g.id)}" ${g.id===selected?'selected':''}>${esc(g.name)} (${attendanceStore().students.filter(s=>s.group_id===g.id&&!s.excluded&&!s.removed_at).length})${g.active?'':' · архив'}</option>`).join('')}</optgroup>`:'';}).join('');
+  const attendanceGroupOptions=(groups,selected)=>[1,2,3].map(course=>{const group=groups.filter(g=>groupCourse(g)===course);return group.length?`<optgroup label="${course} курс">${group.map(g=>`<option value="${esc(g.id)}" ${g.id===selected?'selected':''}>${esc(g.name)} (${attendanceStore().students.filter(s=>s.group_id===g.id&&!s.removed_at).length})${g.active?'':' · архив'}</option>`).join('')}</optgroup>`:'';}).join('');
   function savedFoldedMonths() { try { const value = JSON.parse(localStorage.getItem('fshk-folded-months') || '[]'); return Array.isArray(value) ? value.filter(x => typeof x === 'string') : []; } catch (_) { return []; } }
   const blobDownload = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
   const csvDownload = (name, rows) => blobDownload(name, new Blob(['\uFEFF', rows.map(row => row.map(v => { const value=String(v ?? ''); return `"${(/^[\s]*[=+@\-]/.test(value)?"'":'')+value.replaceAll('"','""')}"`; }).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -100,7 +100,7 @@
   Object.assign(state, { designScope: 'all', designPage: 'dashboard', designDraft: null, designDrag: null });
   Object.assign(state, { storagePlan: localStorage.getItem('fshk-storage-plan') === 'pro' ? 'pro' : 'free', storageUsage: null, storageLoading: false, storageError: '' });
   state.officeDraft = null;
-  Object.assign(state,{attYear:schoolYear(localDay()),attCurrentYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attRiskTab:'active',attLines:{visited:true,absent:true,sick:true,left_early:true}});
+  Object.assign(state,{attYear:schoolYear(localDay()),attCurrentYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attRiskTab:'active',attLines:{visited:true,absent:true,sick:true,left_early:true,practice:true}});
   let officeEditor = null, officeScriptPromise = null;
   const me = () => data.me || null;
   const profile = id => (data.profiles || []).find(p => p.id === id) || { full_name: 'Сотрудник', role: '' };
@@ -339,7 +339,7 @@
   }
 
   function initDemo() {
-    try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.reactions ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.me.last_seen_at = new Date().toISOString(); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
+    try { const cached = JSON.parse(localStorage.getItem('fshk-demo') || 'null'); if (cached?.profiles?.length) { data = cached; data.reads ||= []; data.reactions ||= []; data.officeRevisions ||= []; data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentPractice ||= []; data.studentNotes ||= []; data.me = data.profiles.find(p => p.id === cached.me?.id) || data.profiles[0]; data.me.last_seen_at = new Date().toISOString(); data.privateProfile = data.privateProfiles?.[data.me.id] || {}; state.selectedChat = data.conversations?.[0]?.id; seedAttendanceDemo(); rolloverDemoYear(); return; } } catch (_) { /* ignore damaged demo */ }
     const profiles = [
       ['d1', 'Директор колледжа', 'director', 'Директор', false],
       ['d2', 'Заместитель директора', 'administration', 'Заместитель директора', false],
@@ -369,7 +369,7 @@
     seedAttendanceDemo(); rolloverDemoYear(); state.selectedChat = 'c1'; saveDemo();
   }
   function seedAttendanceDemo() {
-    data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentNotes ||= [];
+    data.students ||= []; data.attendanceMarks ||= []; data.attendanceHolidays ||= []; data.studentPractice ||= []; data.studentNotes ||= [];
     if (data.groups.length) return;
     const year=schoolYear(localDay());
     data.groups.push({id:'demo-g1',name:'1П-21',course:1,academic_year:year,active:true},
@@ -416,7 +416,7 @@
     saveDemo();
   }
   function saveDemo() { if (demo && data.profiles) localStorage.setItem('fshk-demo', JSON.stringify({ ...data, analyticsRows: undefined })); }
-  const attendanceStore=()=>demo?{students:data.students||[],marks:data.attendanceMarks||[],holidays:data.attendanceHolidays||[],notes:data.studentNotes||[],get summary(){return attendanceDemoSummary();},events:data.studentEvents||[],cases:data.attendanceCases||[],get snapshot(){return attendanceDemoSnapshot();}}:state.attData||{students:[],marks:[],holidays:[],notes:[],summary:[],events:[],cases:[],snapshot:[]};
+  const attendanceStore=()=>demo?{students:data.students||[],marks:data.attendanceMarks||[],holidays:data.attendanceHolidays||[],practice:data.studentPractice||[],notes:data.studentNotes||[],get summary(){return attendanceDemoSummary();},get practiceSummary(){return attendanceDemoPracticeSummary();},events:data.studentEvents||[],cases:data.attendanceCases||[],get snapshot(){return attendanceDemoSnapshot();}}:state.attData||{students:[],marks:[],holidays:[],practice:[],practiceSummary:[],notes:[],summary:[],events:[],cases:[],snapshot:[]};
   const visibleAttendanceGroups=()=>sortStudyGroups((data.groups||[]).filter(g=>g.academic_year===state.attYear && (canAttendAnalyze()||myCuratorGroups().has(g.id))));
   function selectAttendanceGroup() {
     const groups=visibleAttendanceGroups();
@@ -431,24 +431,34 @@
     if(state.attYear===previous){state.attYear=current;state.attMonth=localDay().slice(0,7);state.attDay=localDay();state.attGroup=null;state.attAnalyticsGroup='all';}
   }
   function attendanceDemoSummary() {
-    const groups=new Map();
-    for(const m of data.attendanceMarks||[]) {
-      const s=(data.students||[]).find(x=>x.id===m.student_id);
-      if(!studentInHistory(s,m.day)||holidayForRows(data.attendanceHolidays||[],m.group_id,m.day))continue;
-      const key=`${m.group_id}:${m.day.slice(0,7)}`;
-      if(!groups.has(key))groups.set(key,{group_id:m.group_id,month:m.day.slice(0,7),present:0,absent:0,sick:0,left_early:0});
-      groups.get(key)[m.status]++;
+    const rows=[];const first=yearBounds(state.attYear)[0];
+    for(const g of (data.groups||[]).filter(x=>x.academic_year===state.attYear))for(let i=0;i<12;i++){
+      const month=shiftMonth(first,i),marks=effectiveMarksForMonth(g.id,month),c=attCounts(marks);
+      if(c.total)rows.push({group_id:g.id,month,present:c.present+c.practice_present,absent:c.absent,sick:c.sick,left_early:c.left_early});
     }
-    return [...groups.values()];
+    return rows;
+  }
+  function attendanceDemoPracticeSummary() {
+    const rows=[];const first=yearBounds(state.attYear)[0];
+    for(const g of (data.groups||[]).filter(x=>x.academic_year===state.attYear))for(let i=0;i<12;i++){
+      const month=shiftMonth(first,i),groups=new Map();
+      for(const m of effectiveMarksForMonth(g.id,month).filter(x=>x.practice)){
+        if(!groups.has(m.student_id))groups.set(m.student_id,{group_id:g.id,student_id:m.student_id,month,attended:0,absent:0,sick:0});
+        groups.get(m.student_id)[m.status==='practice_present'?'attended':m.status]++;
+      }
+      rows.push(...groups.values());
+    }
+    return rows;
   }
   function attendanceDemoSnapshot() {
     const start=`${state.attYear.slice(0,4)}-09-01`,end=`${Number(state.attYear.slice(0,4))+1}-08-31`,until=localDay()<end?localDay():end;
-    return (data.students||[]).filter(s=>data.groups.some(g=>g.id===s.group_id&&g.academic_year===state.attYear)).map(s=>{
-      const entries=(data.attendanceMarks||[]).filter(m=>m.student_id===s.id&&m.day>=start&&m.day<=until&&!holidayForRows(data.attendanceHolidays||[],s.group_id,m.day)&&studentInHistory(s,m.day)).sort((a,b)=>a.day.localeCompare(b.day));
-      const c=attCounts(entries),lastAttended=entries.filter(m=>['present','left_early'].includes(m.status)).at(-1)?.day||null,lastMarked=entries.at(-1)?.day||null;
+    const months=Array.from({length:12},(_,i)=>shiftMonth(start.slice(0,7),i));
+    return (data.students||[]).filter(s=>!s.excluded&&data.groups.some(g=>g.id===s.group_id&&g.academic_year===state.attYear)).map(s=>{
+      const entries=months.flatMap(month=>effectiveMarksForMonth(s.group_id,month).filter(m=>m.student_id===s.id&&m.day<=until)).sort((a,b)=>a.day.localeCompare(b.day));
+      const c=attCounts(entries),lastAttended=entries.filter(m=>['present','practice_present','left_early'].includes(m.status)).at(-1)?.day||null,lastMarked=entries.at(-1)?.day||null;
       let any=0,absent=0,sick=0;let day=new Date(`${until}T12:00:00Z`),first=s.enrolled_on||(s.id.startsWith('demo-s')?start:s.created_at?.slice(0,10)||start);
       while(day.toISOString().slice(0,10)>=first&&day.toISOString().slice(0,10)>=start){const key=day.toISOString().slice(0,10);if(!holidayForRows(data.attendanceHolidays||[],s.group_id,key)){const status=entries.find(m=>m.day===key)?.status;if(status==='absent'||status==='sick'){if(any>=0)any++;if(status==='absent'&&absent>=0)absent++;else absent=-1;if(status==='sick'&&sick>=0)sick++;else sick=-1;}else break;}day.setUTCDate(day.getUTCDate()-1);}
-      return {student_id:s.id,group_id:s.group_id,present:c.present,absent:c.absent,sick:c.sick,left_early:c.left_early,last_attended:lastAttended,last_marked:lastMarked,consecutive_any:any,consecutive_absent:Math.max(0,absent),consecutive_sick:Math.max(0,sick),missed_last_30:entries.filter(m=>m.day>new Date(Date.now()-30*86400000).toISOString().slice(0,10)&&['absent','sick'].includes(m.status)).length,marked_last_30:entries.filter(m=>m.day>new Date(Date.now()-30*86400000).toISOString().slice(0,10)).length};
+      return {student_id:s.id,group_id:s.group_id,present:c.present+c.practice_present,absent:c.absent,sick:c.sick,left_early:c.left_early,last_attended:lastAttended,last_marked:lastMarked,consecutive_any:any,consecutive_absent:Math.max(0,absent),consecutive_sick:Math.max(0,sick),missed_last_30:entries.filter(m=>m.day>new Date(Date.now()-30*86400000).toISOString().slice(0,10)&&['absent','sick'].includes(m.status)).length,marked_last_30:entries.filter(m=>m.day>new Date(Date.now()-30*86400000).toISOString().slice(0,10)).length};
     });
   }
   async function ensureSchoolYear() {
@@ -463,19 +473,21 @@
     selectAttendanceGroup();
     if(demo)return;
     const groups=visibleAttendanceGroups(),ids=groups.map(g=>g.id);
-    if(!ids.length){state.attData={students:[],marks:[],holidays:[],notes:[],summary:[],events:[],cases:[],snapshot:[]};return;}
+    if(!ids.length){state.attData={students:[],marks:[],holidays:[],practice:[],practiceSummary:[],notes:[],summary:[],events:[],cases:[],snapshot:[]};return;}
     const groupFilter=`in.(${ids.join(',')})`,month=state.attMonth;
-    const [students,marks,holidays,summary,events,snapshot]=await Promise.all([
+    const [students,marks,holidays,summary,events,snapshot,practice,practiceSummary]=await Promise.all([
       listPages('students',`select=*&group_id=${groupFilter}&order=full_name.asc,id.asc`),
       listPages('attendance_marks',`select=*&group_id=${groupFilter}&day=gte.${month}-01&day=lt.${shiftMonth(month,1)}-01&order=day.asc,id.asc`),
       listPages('attendance_holidays',`select=*&group_id=${groupFilter}&day=gte.${month}-01&day=lt.${shiftMonth(month,1)}-01&order=day.asc,group_id.asc`),
       rpc('attendance_year_summary',{p_year:state.attYear}),
       listPages('student_events',`select=*&group_id=${groupFilter}&effective_on=gte.${state.attYear.slice(0,4)}-09-01&effective_on=lt.${Number(state.attYear.slice(0,4))+1}-09-01&order=effective_on.desc,created_at.desc`).catch(()=>[]),
-      rpc('attendance_student_snapshot',{p_year:state.attYear}).catch(()=>[])
+      rpc('attendance_student_snapshot',{p_year:state.attYear}).catch(()=>[]),
+      listPages('student_practice_periods',`select=*&group_id=${groupFilter}&deleted_at=is.null&order=start_on.asc,id.asc`).catch(()=>[]),
+      rpc('attendance_practice_summary',{p_year:state.attYear}).catch(()=>[])
     ]);
     const studentIds=students.map(s=>s.id),notes=[],cases=[];
     for(let i=0;i<studentIds.length;i+=70){const idFilter=`in.(${studentIds.slice(i,i+70).join(',')})`;const [newNotes,newCases]=await Promise.all([listPages('student_notes',`select=*&student_id=${idFilter}&order=created_at.desc,id.asc`),listPages('attendance_cases',`select=*&student_id=${idFilter}`).catch(()=>[])]);notes.push(...newNotes);cases.push(...newCases);}
-    state.attData={students,marks,holidays,notes,summary,events,cases,snapshot};
+    state.attData={students,marks,holidays,practice,practiceSummary,notes,summary,events,cases,snapshot};
   }
   function metricRows() { return demo ? (data.assignments || []).map(a => { const t = task(a.task_id); return t && { task_id: t.id, creator_id: t.creator_id, user_id: a.user_id, status: a.status, due_at: t.due_at, created_at: t.created_at, approved_at: a.approved_at, state: t.state }; }).filter(Boolean) : data.analyticsRows || []; }
 
@@ -662,55 +674,80 @@
       <div class="card card-pad"><div class="table-wrap"><table class="table"><thead><tr><th>Группа</th><th>Учебный год</th><th>Курс</th><th>Кураторы</th><th></th></tr></thead><tbody>${groups.slice().sort((a,b)=>b.academic_year.localeCompare(a.academic_year)||a.name.localeCompare(b.name,'ru')).map(g => `<tr><td><strong>${esc(g.name)}</strong>${!g.active?'<small>Архив</small>':''}</td><td>${esc(g.academic_year || '—')}</td><td>${esc(g.course || '—')}</td><td>${esc((data.groupCurators || []).filter(c => c.group_id === g.id).map(c => profile(c.user_id).full_name).join(', ') || 'Не назначены')}</td><td><div class="title-actions">${canAttend() ? `<button class="button small" data-action="att-open-group" data-id="${esc(g.id)}">Ведомость</button>`:''}${['director','administration'].includes(me()?.role)&&g.active?`<button class="button small" data-action="assign-curator-open" data-id="${esc(g.id)}">Кураторы</button>`:''}${isDirector()&&g.active?`<button class="button small" data-action="edit-group" data-id="${esc(g.id)}">Изменить</button>`:''}</div></td></tr>`).join('')}</tbody></table>${!groups.length ? `<div class="empty">Групп пока нет. Загрузите закрытый CSV в разделе «Посещаемость».</div>` : ''}</div></div>
       <p class="quiet" style="margin-top:12px">1 сентября группы 1-го и 2-го курсов получают новое название и копию списка студентов с кураторами; 3-й курс уходит в архив. Предыдущие ведомости остаются доступны по учебному году.</p>`;
   }
-  const attLabels={present:'Есть',absent:'Нет',sick:'Больничный',left_early:'Ушёл с занятий'};
-  const attCodes={present:'П',absent:'Н',sick:'Б',left_early:'У',holiday:'В'};
-  const attCounts=rows=>{const c={present:0,absent:0,sick:0,left_early:0};rows.forEach(r=>{if(c[r.status]!==undefined)c[r.status]++;});const total=Object.values(c).reduce((a,b)=>a+b,0);return {...c,total,visited:c.present+c.left_early,pct:total?Math.round((c.present+c.left_early)*100/total):null};};
+  const attLabels={present:'Есть',practice_present:'На практике',absent:'Нет',sick:'Больничный',left_early:'Ушёл с занятий'};
+  const attCodes={present:'П',practice_present:'ПР',absent:'Н',sick:'Б',left_early:'У',holiday:'В'};
+  const attCounts=rows=>{const c={present:0,practice_present:0,absent:0,sick:0,left_early:0};rows.forEach(r=>{if(c[r.status]!==undefined)c[r.status]++;});const total=Object.values(c).reduce((a,b)=>a+b,0);return {...c,total,visited:c.present+c.practice_present+c.left_early,pct:total?Math.round((c.present+c.practice_present+c.left_early)*100/total):null};};
   const attFromSummary=rows=>{const c={present:0,absent:0,sick:0,left_early:0};rows.forEach(r=>Object.keys(c).forEach(k=>{c[k]+=Number(r[k])||0;}));const total=Object.values(c).reduce((a,b)=>a+b,0);return {...c,total,visited:c.present+c.left_early,pct:total?Math.round((c.present+c.left_early)*100/total):null};};
-  const studentInRoster=(s,day)=>!!s&&(!s.enrolled_on||s.enrolled_on<=day)&&(!s.excluded||day<(s.excluded_since||s.created_at?.slice(0,10)||localDay()))&&(!s.removed_at||day<s.removed_at.slice(0,10));
-  const studentInHistory=(s,day)=>!!s&&(!s.enrolled_on||s.enrolled_on<=day)&&(!s.excluded||day<=(s.excluded_since||s.created_at?.slice(0,10)||localDay()))&&(!s.removed_at||day<=s.removed_at.slice(0,10));
+  const studentInRoster=(s,day)=>!!s&&!s.excluded&&(!s.enrolled_on||s.enrolled_on<=day)&&(!s.removed_at||day<s.removed_at.slice(0,10));
+  const studentInHistory=(s,day)=>!!s&&!s.excluded&&(!s.enrolled_on||s.enrolled_on<=day)&&(!s.removed_at||day<=s.removed_at.slice(0,10));
   const eligibleStudents=(groupId,day=state.attDay)=>attendanceStore().students.filter(s=>s.group_id===groupId&&!s.excluded&&!s.removed_at&&studentInRoster(s,day)).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
   const attendanceHoliday=(groupId,day)=>holidayForRows(attendanceStore().holidays,groupId,day);
-  const attendanceMark=(studentId,day)=>attendanceStore().marks.find(m=>m.student_id===studentId&&m.day===day);
+  const practiceFor=(studentId,day)=>attendanceStore().practice.find(p=>p.student_id===studentId&&!p.deleted_at&&p.start_on<=day&&p.end_on>=day);
+  function attendanceMark(studentId,day) {
+    const store=attendanceStore(),student=store.students.find(s=>s.id===studentId);
+    if(!studentInHistory(student,day)||attendanceHoliday(student.group_id,day))return null;
+    const actual=store.marks.find(m=>m.student_id===studentId&&m.day===day),period=practiceFor(studentId,day);
+    if(period&&day<=localDay())return {...actual,group_id:student.group_id,student_id:studentId,day,
+      status:actual&&['absent','sick'].includes(actual.status)?actual.status:'practice_present',practice:true,period_id:period.id};
+    return actual||null;
+  }
+  function effectiveMarksForMonth(groupId,month) {
+    const store=attendanceStore(),byStudent=new Map(store.students.map(s=>[s.id,s])),first=`${month}-01`,last=`${month}-${daysInMonth(month)}`;
+    const lookup=new Map(store.marks.filter(m=>m.group_id===groupId&&m.day>=first&&m.day<=last
+      &&studentInHistory(byStudent.get(m.student_id),m.day)&&!holidayForRows(store.holidays,groupId,m.day)).map(m=>[`${m.student_id}:${m.day}`,m]));
+    for(const period of store.practice.filter(p=>p.group_id===groupId&&!p.deleted_at&&p.start_on<=last&&p.end_on>=first)){
+      const student=byStudent.get(period.student_id),end=[period.end_on,last,localDay()].sort()[0];
+      if(!student||student.excluded)continue;
+      for(let day=[period.start_on,first].sort().at(-1);day<=end;day=new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10)){
+        if(!studentInHistory(student,day)||holidayForRows(store.holidays,groupId,day))continue;
+        const actual=lookup.get(`${student.id}:${day}`);
+        lookup.set(`${student.id}:${day}`,{...actual,group_id:groupId,student_id:student.id,day,
+          status:actual&&['absent','sick'].includes(actual.status)?actual.status:'practice_present',practice:true,period_id:period.id});
+      }
+    }
+    return [...lookup.values()];
+  }
   function attendanceMonthMarks(groupId=null) {
-    const store=attendanceStore(),studentsById=new Map(store.students.map(s=>[s.id,s]));
-    return store.marks.filter(m=>(!groupId||m.group_id===groupId)&&m.day.startsWith(state.attMonth)
-      &&studentInHistory(studentsById.get(m.student_id),m.day)&&!attendanceHoliday(m.group_id,m.day));
+    return (groupId?[groupId]:visibleAttendanceGroups().map(g=>g.id)).flatMap(id=>effectiveMarksForMonth(id,state.attMonth));
   }
   function attendanceCalendar(groupId) {
-    const days=daysInMonth(state.attMonth),prefix=(new Date(`${state.attMonth}-01T12:00:00Z`).getUTCDay()+6)%7;
-    return `<div class="att-calendar"><div class="att-weekdays">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>`<span>${x}</span>`).join('')}</div><div class="att-days">${'<span></span>'.repeat(prefix)}${Array.from({length:days},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,holiday=attendanceHoliday(groupId,day),marks=attendanceMonthMarks(groupId).filter(m=>m.day===day),metrics=attCounts(marks),allowed=inYear(day,state.attYear);return `<button type="button" class="att-date ${holiday?'holiday':''} ${state.attDay===day?'chosen':''} ${day===localDay()?'today':''}" data-action="att-day" data-day="${day}" ${allowed?'':'disabled'} aria-label="${fmt(day+'T12:00:00Z')}${holiday?' — выходной':metrics.total?` — посещение ${metrics.pct}%`:' — отметок нет'}"><strong>${i+1}</strong><small>${holiday?'Выходной':metrics.total?`${metrics.pct}%`:'—'}</small></button>`;}).join('')}</div></div>`;
+    const days=daysInMonth(state.attMonth),prefix=(new Date(`${state.attMonth}-01T12:00:00Z`).getUTCDay()+6)%7,monthMarks=attendanceMonthMarks(groupId);
+    return `<div class="att-calendar"><div class="att-weekdays">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>`<span>${x}</span>`).join('')}</div><div class="att-days">${'<span></span>'.repeat(prefix)}${Array.from({length:days},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,holiday=attendanceHoliday(groupId,day),marks=monthMarks.filter(m=>m.day===day),metrics=attCounts(marks),allowed=inYear(day,state.attYear);return `<button type="button" class="att-date ${holiday?'holiday':''} ${state.attDay===day?'chosen':''} ${day===localDay()?'today':''}" data-action="att-day" data-day="${day}" ${allowed?'':'disabled'} aria-label="${fmt(day+'T12:00:00Z')}${holiday?' — выходной':metrics.total?` — посещение ${metrics.pct}%`:' — отметок нет'}"><strong>${i+1}</strong><small>${holiday?'Выходной':metrics.total?`${metrics.pct}%`:'—'}</small></button>`;}).join('')}</div></div>`;
   }
   function attendanceView() {
     selectAttendanceGroup(); const groups=visibleAttendanceGroups(),g=groups.find(x=>x.id===state.attGroup),store=attendanceStore();
     const editable=!!g?.active&&canEditAttendance(g.id),holiday=g&&attendanceHoliday(g.id,state.attDay),today=localDay();
     const students=g?eligibleStudents(g.id):[],marks=students.map(s=>attendanceMark(s.id,state.attDay)).filter(Boolean),count=attCounts(marks);
-    const hidden=g?store.students.filter(s=>s.group_id===g.id&&(s.excluded||s.removed_at)):[];
+    const adults=g?store.students.filter(s=>s.group_id===g.id&&s.excluded&&!s.removed_at):[];
+    const departed=g?store.students.filter(s=>s.group_id===g.id&&s.removed_at):[];
+    const monthMarks=g?attendanceMonthMarks(g.id):[];
     const years=[...new Set([schoolYear(today),...(data.groups||[]).map(x=>x.academic_year).filter(Boolean)])].sort().reverse();
-    return `<div class="page-title"><div><h2>Посещаемость</h2><p>Ежедневная ведомость · отметка одним нажатием · архив по месяцам</p></div><div class="title-actions">${g?`<button class="button" data-action="att-export" data-kind="roster">Ведомость Excel</button>`:''}${canAdminStudents()?`<button class="button" data-action="att-import-open">Загрузить список</button>`:''}${g&&g.active&&canAdminStudents()?`<button class="button primary" data-action="att-student-open">+ Студент</button>`:''}</div></div>
+    return `<div class="page-title"><div><h2>Посещаемость</h2><p>Ежедневная ведомость · занятия и производственная практика · архив по месяцам</p></div><div class="title-actions">${g?`<button class="button" data-action="att-export" data-kind="roster">Ведомость Excel</button>`:''}${canAdminStudents()?`<button class="button" data-action="att-import-open">Загрузить список</button>`:''}${g&&g.active&&canAdminStudents()?`<button class="button" data-action="att-practice-open">Периоды практики</button><button class="button primary" data-action="att-student-open">+ Студент</button>`:''}</div></div>
       <div class="att-selectors card card-pad"><label>Учебный год<select id="att-year" class="filter">${years.map(y=>`<option value="${esc(y)}" ${state.attYear===y?'selected':''}>${esc(y)}</option>`).join('')}</select></label><label class="att-group-picker">1. Выберите группу<select id="att-group" class="filter" aria-label="Учебная группа, сгруппировано по курсам">${attendanceGroupOptions(groups,g?.id)}</select></label><label>Месяц<input id="att-month" class="filter" type="month" min="${yearBounds(state.attYear)[0]}" max="${yearBounds(state.attYear)[1]}" value="${state.attMonth}"></label><div class="att-month-buttons"><button class="button small" data-action="att-month-step" data-step="-1" ${state.attMonth<=yearBounds(state.attYear)[0]?'disabled':''}>←</button><button class="button small" data-action="att-month-step" data-step="1" ${state.attMonth>=yearBounds(state.attYear)[1]?'disabled':''}>→</button></div></div>
-      ${!g?`<div class="card card-pad empty">В этом учебном году нет доступных групп. Директор или администрация могут импортировать список «Группа;ФИО».</div>`:`<div class="att-main" data-ui-zone="attendance"><div class="card card-pad att-calendar-card" data-ui-block="calendar"><div class="card-head"><h3>2. Выберите день · ${esc(monthName(state.attMonth))}</h3>${editable?`<button class="button small" data-action="att-holidays-open">Серые дни · выходные</button>`:''}</div><p class="att-calendar-caption">Группа: <strong>${esc(g.name)}</strong> · суббота и воскресенье серые по умолчанию</p>${attendanceCalendar(g.id)}<div class="att-month-summary"><span>Отметок: ${attendanceMonthMarks(g.id).length}</span><span>Посещение: <b>${attCounts(attendanceMonthMarks(g.id)).pct??'—'}%</b></span><span>Ушли с занятий: ${attendanceMonthMarks(g.id).filter(m=>m.status==='left_early').length}</span></div></div>
-      <div class="card card-pad" data-ui-block="roster"><div class="card-head"><h3>${fmt(state.attDay+'T12:00:00Z')} · ${esc(g.name)}</h3><span class="pill ${holiday?'blue':count.total===students.length&&students.length?'green':'orange'}">${holiday?'Выходной':`${count.total}/${students.length} отмечено`}</span></div>
-      <div class="att-legend"><span class="att-tag present">● Есть</span><span class="att-tag absent">● Нет</span><span class="att-tag sick">● Больничный</span><span class="att-tag left_early">↗ Пришёл, ушёл</span><span class="att-tag holiday">■ Выходной</span></div>
+      ${!g?`<div class="card card-pad empty">В этом учебном году нет доступных групп. Директор или администрация могут импортировать список «Группа;ФИО».</div>`:`<div class="att-main" data-ui-zone="attendance"><div class="card card-pad att-calendar-card" data-ui-block="calendar"><div class="card-head"><h3>2. Выберите день · ${esc(monthName(state.attMonth))}</h3>${editable?`<button class="button small" data-action="att-holidays-open">Серые дни · выходные</button>`:''}</div><p class="att-calendar-caption">Группа: <strong>${esc(g.name)}</strong> · суббота и воскресенье серые по умолчанию</p>${attendanceCalendar(g.id)}<div class="att-month-summary"><span>Отметок: ${monthMarks.length}</span><span>Посещение: <b>${attCounts(monthMarks).pct??'—'}%</b></span><span>Практика: ${monthMarks.filter(m=>m.practice).length}</span><span>Ушли с занятий: ${monthMarks.filter(m=>m.status==='left_early').length}</span></div></div>
+      <div class="card card-pad" data-ui-block="roster"><div class="card-head"><h3>${fmt(state.attDay+'T12:00:00Z')} · ${esc(g.name)}</h3><span class="pill ${holiday?'blue':count.total===students.length&&students.length?'green':'orange'}">${holiday?'Выходной':`${count.total}/${students.length} отмечено`}</span></div><p class="quiet">В составе: ${store.students.filter(s=>s.group_id===g.id&&!s.removed_at).length} · в ежедневной ведомости: ${students.length} · взрослых освобождённых: ${adults.length}</p>
+      <div class="att-legend"><span class="att-tag present">● Есть</span><span class="att-tag practice_present">● Практика</span><span class="att-tag absent">● Нет</span><span class="att-tag sick">● Больничный</span><span class="att-tag left_early">↗ Пришёл, ушёл</span><span class="att-tag holiday">■ Выходной</span></div>
       ${holiday?`<div class="att-holiday-message">Этот день отмечен серым как выходной. Отметки этого дня не учитываются в аналитике.</div>`:''}
       ${editable&&!holiday&&state.attDay<=today?`<button class="button small att-bulk" data-action="att-bulk-present" data-id="${esc(g.id)}">Неотмеченных → «Есть»</button>`:''}
-      <div class="att-roster" id="att-roster">${students.map((s,i)=>{const mark=attendanceMark(s.id,state.attDay),note=store.notes.find(n=>n.student_id===s.id);return `<div class="att-student ${mark?.status||''}">
-        <div class="att-student-head"><span class="att-number">${i+1}</span><div><b>${esc(s.full_name)}</b>${note?`<small>Примечание: ${esc(note.body.slice(0,95))}${note.body.length>95?'…':''}</small>`:''}</div></div>
-        <div class="att-status-buttons">${Object.entries(attLabels).map(([status,label])=>`<button class="att-status ${status} ${mark?.status===status?'active':''}" data-action="att-mark" data-id="${esc(s.id)}" data-status="${status}" ${editable&&!holiday&&state.attDay<=today?'':'disabled'} aria-pressed="${mark?.status===status}">${label}</button>`).join('')}${mark&&editable&&!holiday&&state.attDay<=today?`<button class="att-clear" data-action="att-mark" data-id="${esc(s.id)}" data-status="" title="Снять отметку">×</button>`:''}</div>
+      <div class="att-roster" id="att-roster">${students.map((s,i)=>{const mark=attendanceMark(s.id,state.attDay),period=practiceFor(s.id,state.attDay),note=store.notes.find(n=>n.student_id===s.id);return `<div class="att-student ${mark?.status||''}">
+        <div class="att-student-head"><span class="att-number">${i+1}</span><div><b>${esc(s.full_name)}</b>${period?`<small>Практика ${esc(period.start_on)} — ${esc(period.end_on)}${state.attDay>today?' · дата ещё не наступила':''}</small>`:''}${note?`<small>Примечание: ${esc(note.body.slice(0,95))}${note.body.length>95?'…':''}</small>`:''}</div></div>
+        <div class="att-status-buttons">${period?`<button class="att-status practice_present ${mark?.status==='practice_present'?'active':''}" data-action="att-mark" data-id="${esc(s.id)}" data-status="" ${editable&&canAdminStudents()&&!holiday&&state.attDay<=today?'':'disabled'} aria-pressed="${mark?.status==='practice_present'}">На практике</button>${[['absent','Нет на практике'],['sick','Больничный']].map(([status,label])=>`<button class="att-status ${status} ${mark?.status===status?'active':''}" data-action="att-mark" data-id="${esc(s.id)}" data-status="${status}" ${editable&&canAdminStudents()&&!holiday&&state.attDay<=today?'':'disabled'} aria-pressed="${mark?.status===status}">${label}</button>`).join('')}`:Object.entries(attLabels).filter(([status])=>status!=='practice_present').map(([status,label])=>`<button class="att-status ${status} ${mark?.status===status?'active':''}" data-action="att-mark" data-id="${esc(s.id)}" data-status="${status}" ${editable&&!holiday&&state.attDay<=today?'':'disabled'} aria-pressed="${mark?.status===status}">${label}</button>`).join('')}${mark&&!period&&editable&&!holiday&&state.attDay<=today?`<button class="att-clear" data-action="att-mark" data-id="${esc(s.id)}" data-status="" title="Снять отметку">×</button>`:''}</div>
         <div class="att-row-actions"><button class="att-icon" type="button" data-action="att-notes-open" data-id="${esc(s.id)}" aria-label="Примечания: ${esc(s.full_name)}" title="Примечания">✎</button>${canAdminStudents()&&g.active?`<button class="att-icon" type="button" data-action="att-student-open" data-id="${esc(s.id)}" aria-label="Изменить студента: ${esc(s.full_name)}" title="Изменить студента">⋯</button>`:''}</div></div>`;}).join('')||'<div class="empty">Добавьте студентов или выберите другую группу.</div>'}</div>
-      ${hidden.length?`<details class="att-hidden"><summary>Выбывшие и скрытые: ${hidden.length}</summary><p class="quiet">До даты выбытия или исключения из ведомости отметки сохраняются в отчётах.</p>${hidden.map(s=>`<div><span>${esc(s.full_name)} · ${s.removed_at?`Выбыл ${fmt(s.removed_at)}`:'Не посещает занятия'}</span>${canAdminStudents()&&g.active?`<button class="button small" data-action="att-student-open" data-id="${esc(s.id)}">Изменить / восстановить</button>`:''}</div>`).join('')}</details>`:''}</div></div>`}`;
+      ${adults.length?`<details class="att-hidden att-adults"><summary>Взрослые освобождённые: ${adults.length} · входят в состав группы</summary><p class="quiet">Без ежедневных отметок и без аналитики. В Excel-ведомости они остаются в общем списке.</p>${adults.map(s=>`<div><span>${esc(s.full_name)} · взрослый освобождённый</span>${canAdminStudents()&&g.active?`<button class="button small" data-action="att-student-open" data-id="${esc(s.id)}">Изменить статус</button>`:''}</div>`).join('')}</details>`:''}
+      ${departed.length?`<details class="att-hidden"><summary>Выбывшие: ${departed.length}</summary>${departed.map(s=>`<div><span>${esc(s.full_name)} · выбыл ${fmt(s.removed_at)}</span>${canAdminStudents()&&g.active?`<button class="button small" data-action="att-student-open" data-id="${esc(s.id)}">Восстановить</button>`:''}</div>`).join('')}</details>`:''}</div></div>`}`;
   }
   function attendanceLineChart(points,labels) {
-    const series=[['visited','Посещение','#176b61'],['absent','Не пришли','#a8434a'],['sick','Больничный','#966321'],['left_early','Ушли с занятий','#4c578d']];
+    const series=[['visited','Посещение','#176b61'],['practice','Практика: посещение','#0b7289'],['absent','Не пришли','#a8434a'],['sick','Больничный','#966321'],['left_early','Ушли с занятий','#4c578d']];
     const x=i=>54+i*(points.length>1?716/(points.length-1):0),y=n=>190-n*1.5;
     return `<div class="att-chart-wrap"><svg viewBox="0 0 830 235" role="img" aria-label="Линейный график посещаемости">${[0,25,50,75,100].map(v=>`<line x1="54" y1="${y(v)}" x2="770" y2="${y(v)}" stroke="#b7c5ce"/><text x="44" y="${y(v)+4}" text-anchor="end" fill="#344b62" font-size="12">${v}%</text>`).join('')}${points.map((p,i)=>i%Math.max(1,Math.ceil(points.length/8))===0||i===points.length-1?`<text x="${x(i)}" y="215" text-anchor="middle" fill="#344b62" font-size="12">${esc(labels[i])}</text>`:'').join('')}${series.filter(([key])=>state.attLines[key]).map(([key,label,color])=>{const valid=points.map((p,i)=>({v:p[key],i})).filter(o=>o.v!==null);return valid.length?`<path d="${valid.map((o,j)=>`${j?'L':'M'}${x(o.i)} ${y(o.v)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>${valid.map(o=>`<circle cx="${x(o.i)}" cy="${y(o.v)}" r="4" fill="#edf1f4" stroke="${color}" stroke-width="2"><title>${label}: ${o.v}% · ${esc(labels[o.i])}</title></circle>`).join('')}`:'';}).join('')}</svg></div><div class="att-line-controls">${series.map(([key,label,color])=>`<label style="--att-color:${color}"><input type="checkbox" data-att-line="${key}" ${state.attLines[key]?'checked':''}><span></span>${label}</label>`).join('')}</div>`;
   }
-  const studentEventLabels={arrived:'Прибыл',imported:'Импортирован',departed:'Выбыл',restored:'Восстановлен',renamed:'Изменено ФИО',excluded:'Скрыт из ведомости',included:'Вернулся в ведомость'};
+  const studentEventLabels={arrived:'Прибыл',imported:'Импортирован',departed:'Выбыл',restored:'Восстановлен',renamed:'Изменено ФИО',excluded:'Взрослый освобождённый',included:'Вернулся в ведомость'};
   const studyDays=n=>`${n} ${n%10===1&&n%100!==11?'учебный день':n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?'учебных дня':'учебных дней'}`;
   function attendanceRiskRows(groupId=null) {
     const store=attendanceStore(),byId=new Map(store.students.map(s=>[s.id,s])),rules=attendanceRiskRules();
     return (store.snapshot||[]).filter(row=>!groupId||row.group_id===groupId).map(row=>{
       const s=byId.get(row.student_id),g=data.groups.find(x=>x.id===row.group_id),current=g?.academic_year===schoolYear(localDay());
-      if(!s||!g||(current&&(!g.active||!studentInRoster(s,localDay()))))return null;
+      if(!s||s.excluded||!g||(current&&(!g.active||!studentInRoster(s,localDay()))))return null;
       const a=Number(row.absent)||0,ill=Number(row.sick)||0,missed=Number(row.missed_last_30)||0,marked=Number(row.marked_last_30)||0;
       let severity='',reason='';
       if(Number(row.consecutive_absent)>=rules.absentStreak){severity='red';reason=`Прогулы: ${studyDays(Number(row.consecutive_absent))} подряд`;}
@@ -740,6 +777,16 @@
     if(!s)throw new Error('Студент не найден');
     return modalFrame('Случай посещаемости',`${s.full_name} · ${data.groups.find(g=>g.id===s.group_id)?.name||''}`,`<div class="att-case-detail"><p>${esc(row?.reason||'История посещаемости студента')}</p><p>За учебный год: <b>нет ${row?.absent||0}</b> · больничный ${row?.sick||0} · уходил ${row?.left_early||0}</p><p>Последнее посещение: ${row?.last_attended||'—'} · последняя отметка: ${row?.last_marked||'—'}</p></div>${canEditAttendance(s.group_id)?`<form id="att-case-form" data-id="${esc(s.id)}"><div class="field"><label>Действие куратора / примечание</label><textarea name="note" maxlength="1500" placeholder="Например: связались со студентом, ждём подтверждение">${esc(saved?.note||'')}</textarea></div><div class="field"><label>Состояние случая</label><select name="status" class="filter"><option value="active" ${!saved||saved.status==='active'?'selected':''}>В работе</option><option value="watching" ${saved?.status==='watching'?'selected':''}>Под наблюдением</option><option value="closed" ${saved?.status==='closed'?'selected':''}>Закрыть и перенести в историю</option></select></div><div class="modal-actions"><button class="button primary">Сохранить</button></div></form>`:'<p class="quiet">Статус меняет куратор своей группы или администрация.</p>'}`);
   }
+  const practiceTotals=rows=>{const c={attended:0,absent:0,sick:0};rows.forEach(r=>Object.keys(c).forEach(k=>{c[k]+=Number(r[k])||0;}));return {...c,total:c.attended+c.absent+c.sick,pct:c.attended+c.absent+c.sick?Math.round(100*c.attended/(c.attended+c.absent+c.sick)):null};};
+  function attendancePracticePanel(groupId) {
+    const store=attendanceStore(),rows=(store.practiceSummary||[]).filter(r=>r.month===state.attMonth&&(!groupId||r.group_id===groupId)
+      &&!store.students.find(s=>s.id===r.student_id)?.excluded),totals=practiceTotals(rows),byId=new Map(store.students.map(s=>[s.id,s]));
+    const exceptions=attendanceMonthMarks(groupId).filter(m=>m.practice&&['absent','sick'].includes(m.status)).sort((a,b)=>b.day.localeCompare(a.day));
+    return `<section class="card card-pad att-practice-panel"><div class="card-head"><div><h3>Производственная практика · ${esc(monthName(state.attMonth))}</h3><p class="quiet">Периоды назначаются отдельно каждому студенту. Учитываются только прошедшие учебные дни; болезни и отсутствия уменьшают показатель практики.</p></div><button class="button small" data-action="att-export" data-kind="practice">Практика Excel</button></div>
+      <div class="practice-metrics"><span><b>${totals.attended}</b> на практике</span><span><b>${totals.absent}</b> отсутствовали</span><span><b>${totals.sick}</b> больничных</span><span><b>${totals.pct??'—'}${totals.pct===null?'':'%'}</b> посещение практики</span></div>
+      <div class="practice-group-list">${[...new Set(rows.map(r=>r.group_id))].map(id=>{const c=practiceTotals(rows.filter(r=>r.group_id===id)),g=data.groups.find(x=>x.id===id);return `<span><b>${esc(g?.name||'Группа')}</b> · ${c.pct??'—'}${c.pct===null?'':'%'} · ${c.attended}/${c.total} дней</span>`;}).join('')||'<span class="quiet">В выбранном месяце практика пока не назначена.</span>'}</div>
+      <details class="practice-details"><summary>Поимённо: ${rows.length} студентов · отклонений: ${exceptions.length}</summary><div class="table-wrap"><table class="table"><thead><tr><th>Группа</th><th>Студент</th><th>На практике</th><th>Нет</th><th>Больничный</th><th>Посещение</th></tr></thead><tbody>${rows.map(r=>{const c=practiceTotals([r]);return `<tr><td>${esc(data.groups.find(g=>g.id===r.group_id)?.name||'')}</td><td>${esc(byId.get(r.student_id)?.full_name||'Студент')}</td><td>${c.attended}</td><td>${c.absent}</td><td>${c.sick}</td><td>${c.pct??'—'}${c.pct===null?'':'%'}</td></tr>`;}).join('')}</tbody></table></div>${exceptions.length?`<h4>Больничные и отсутствия на практике</h4><div class="att-exceptions">${exceptions.slice(0,60).map(m=>`<div><span class="att-tag ${m.status}">${m.status==='sick'?'Больничный':'Нет на практике'}</span><b>${esc(byId.get(m.student_id)?.full_name||'Студент')}</b><span>${esc(m.day)} · ${esc(data.groups.find(g=>g.id===m.group_id)?.name||'')}</span></div>`).join('')}</div>`:''}</details></section>`;
+  }
   function attendanceAnalyticsView() {
     const groups=visibleAttendanceGroups(),store=attendanceStore();
     const focus=state.attAnalyticsGroup,groupId=focus==='all'?null:focus;
@@ -748,19 +795,20 @@
     const studentsById=new Map(store.students.map(s=>[s.id,s]));
     const ranking=groups.map(g=>({g,...attCounts(attendanceMonthMarks(g.id))})).sort((a,b)=>(b.pct??-1)-(a.pct??-1)||a.g.name.localeCompare(b.g.name,'ru'));
     const [first,last]=yearBounds(state.attYear),months=Array.from({length:12},(_,i)=>shiftMonth(first,i));
-    const trend=months.map(month=>{const c=attFromSummary(store.summary.filter(r=>r.month===month&&(groupId===null||r.group_id===groupId)));return {visited:c.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
-    const daily=Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,c=attCounts(marks.filter(m=>m.day===day));return {visited:c.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
+    const trend=months.map(month=>{const c=attFromSummary(store.summary.filter(r=>r.month===month&&(groupId===null||r.group_id===groupId))),p=practiceTotals((store.practiceSummary||[]).filter(r=>r.month===month&&(!groupId||r.group_id===groupId)));return {visited:c.pct,practice:p.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
+    const daily=Array.from({length:daysInMonth(state.attMonth)},(_,i)=>{const day=`${state.attMonth}-${String(i+1).padStart(2,'0')}`,c=attCounts(marks.filter(m=>m.day===day)),p=attCounts(marks.filter(m=>m.day===day&&m.practice));return {visited:c.pct,practice:p.pct,absent:c.total?Math.round(100*c.absent/c.total):null,sick:c.total?Math.round(100*c.sick/c.total):null,left_early:c.total?Math.round(100*c.left_early/c.total):null};});
     const exceptions=marks.filter(m=>['absent','sick','left_early'].includes(m.status))
       .filter(m=>state.attStatusFilter==='all'||m.status===state.attStatusFilter)
       .filter(m=>(studentsById.get(m.student_id)?.full_name||'').toLowerCase().includes(state.attQuery.toLowerCase()))
       .sort((a,b)=>b.day.localeCompare(a.day)||(studentsById.get(a.student_id)?.full_name||'').localeCompare(studentsById.get(b.student_id)?.full_name||'','ru'));
     return `<div class="page-title"><div><h2>Аналитика посещаемости</h2><p>По группам, студентам и дням · отдельно видны ушедшие с занятий</p></div><div class="title-actions"><button class="button" data-action="att-export" data-kind="analytics">Аналитика Excel</button><button class="button" data-action="att-presentation-open">Создать презентацию</button></div></div>
       <div class="att-selectors card card-pad"><label>Учебный год<select class="filter" id="att-year">${[...new Set([schoolYear(localDay()),...(data.groups||[]).map(g=>g.academic_year).filter(Boolean)])].sort().reverse().map(y=>`<option value="${esc(y)}" ${y===state.attYear?'selected':''}>${esc(y)}</option>`).join('')}</select></label><label>Месяц<input id="att-month" class="filter" type="month" min="${first}" max="${last}" value="${state.attMonth}"></label><label>День для проверки заполнения<input id="att-day-select" class="filter" type="date" min="${state.attMonth}-01" max="${state.attMonth}-${daysInMonth(state.attMonth)}" value="${state.attDay}"></label><label>Группа<select id="att-analytics-group" class="filter"><option value="all">Все группы</option>${attendanceGroupOptions(groups,focus)}</select></label></div>
-      <div class="att-metrics"><div class="att-metric"><strong>${all.pct??'—'}${all.pct===null?'':'%'}</strong><span>Посещение · из отмеченных</span></div><div class="att-metric"><strong>${all.visited}</strong><span>Есть, включая ушедших</span></div><div class="att-metric danger"><strong>${all.absent}</strong><span>Не пришли</span></div><div class="att-metric amber"><strong>${all.sick}</strong><span>Больничный</span></div><div class="att-metric violet"><strong>${all.left_early}</strong><span>Пришли и ушли</span></div><div class="att-metric"><strong>${dayMarks.length}/${expected}</strong><span>Заполнено за ${esc(state.attDay.slice(8))}.${esc(state.attDay.slice(5,7))}</span></div></div>
-      <p class="quiet">Проценты считаются только по сделанным отметкам учебных дней. Неотмеченные студенты показываются в ведомости как «—»; выходные и исключённые из списка студенты не учитываются.</p>
+      <div class="att-metrics"><div class="att-metric"><strong>${all.pct??'—'}${all.pct===null?'':'%'}</strong><span>Посещение · занятия и практика</span></div><div class="att-metric"><strong>${all.visited}</strong><span>Посетили, включая практику</span></div><div class="att-metric practice"><strong>${all.practice_present}</strong><span>На практике</span></div><div class="att-metric danger"><strong>${all.absent}</strong><span>Не пришли</span></div><div class="att-metric amber"><strong>${all.sick}</strong><span>Больничный</span></div><div class="att-metric violet"><strong>${all.left_early}</strong><span>Пришли и ушли</span></div><div class="att-metric"><strong>${dayMarks.length}/${expected}</strong><span>Заполнено за ${esc(state.attDay.slice(8))}.${esc(state.attDay.slice(5,7))}</span></div></div>
+      <p class="quiet">На практике прошедший учебный день считается посещённым, если директор или администрация не указали болезнь либо отсутствие. Будущие дни не учитываются. Взрослые освобождённые остаются в численности группы, но исключены из показателей.</p>
       <div class="att-analytics-grid" data-ui-zone="attendance-analytics-charts"><section class="card card-pad" data-ui-block="months"><div class="card-head"><h3>Динамика по месяцам · ${esc(state.attYear)}</h3></div>${attendanceLineChart(trend,months.map(k=>monthName(k).split(' ')[0]))}</section><section class="card card-pad" data-ui-block="days"><div class="card-head"><h3>Дни месяца · ${esc(monthName(state.attMonth))}</h3></div>${attendanceLineChart(daily,daily.map((_,i)=>String(i+1)))}</section></div>
-      <div class="att-analytics-grid" data-ui-zone="attendance-analytics-lists"><section class="card card-pad" data-ui-block="groups"><div class="card-head"><h3>Группы по посещаемости</h3><button class="button small" data-action="att-export" data-kind="roster">Ведомость Excel</button></div><div class="att-ranking">${ranking.map((r,i)=>`<button data-action="att-open-group" data-id="${esc(r.g.id)}" class="att-rank"><span>${i+1}. <b>${esc(r.g.name)}</b></span><span class="att-track"><i style="width:${r.pct??0}%"></i></span><strong>${r.pct??'—'}${r.pct===null?'':'%'}</strong><small>${r.visited}/${r.total} отметок${r.left_early?` · ушли: ${r.left_early}`:''}</small></button>`).join('')||'<div class="empty">Нет групп за выбранный год.</div>'}</div></section>
-      <section class="card card-pad" data-ui-block="students"><div class="card-head"><h3>По фамилии и дню</h3><button class="button small" data-action="att-export" data-kind="exceptions">Скачать Excel</button></div><div class="att-exception-filters"><input id="att-query" class="search" placeholder="Найти студента" value="${esc(state.attQuery)}"><select class="filter" id="att-status-filter"><option value="all">Все отклонения</option>${['absent','sick','left_early'].map(x=>`<option value="${x}" ${state.attStatusFilter===x?'selected':''}>${attLabels[x]}</option>`).join('')}</select></div><div class="att-exceptions">${exceptions.slice(0,150).map(m=>`<div><span class="att-tag ${m.status}">${attLabels[m.status]}</span><b>${esc(studentsById.get(m.student_id)?.full_name||'Студент')}</b><span>${esc(data.groups.find(g=>g.id===m.group_id)?.name||'')} · ${fmt(m.day+'T12:00:00Z')}</span></div>`).join('')||'<div class="empty">Записей по фильтру нет.</div>'}</div>${exceptions.length>150?`<p class="quiet">Показаны первые 150 записей из ${exceptions.length}; все доступны в Excel.</p>`:''}</section></div>
+      ${attendancePracticePanel(groupId)}
+      <div class="att-analytics-grid" data-ui-zone="attendance-analytics-lists"><section class="card card-pad" data-ui-block="groups"><div class="card-head"><h3>Группы по посещаемости</h3><button class="button small" data-action="att-export" data-kind="roster">Ведомость Excel</button></div><div class="att-ranking">${ranking.map((r,i)=>{const people=store.students.filter(s=>s.group_id===r.g.id&&!s.removed_at);return `<button data-action="att-open-group" data-id="${esc(r.g.id)}" class="att-rank"><span>${i+1}. <b>${esc(r.g.name)}</b></span><span class="att-track"><i style="width:${r.pct??0}%"></i></span><strong>${r.pct??'—'}${r.pct===null?'':'%'}</strong><small>В составе: ${people.length} · взрослых освобождённых: ${people.filter(s=>s.excluded).length} · ${r.visited}/${r.total} отметок${r.left_early?` · ушли: ${r.left_early}`:''}</small></button>`;}).join('')||'<div class="empty">Нет групп за выбранный год.</div>'}</div></section>
+      <section class="card card-pad" data-ui-block="students"><div class="card-head"><h3>По фамилии и дню</h3><button class="button small" data-action="att-export" data-kind="exceptions">Скачать Excel</button></div><div class="att-exception-filters"><input id="att-query" class="search" placeholder="Найти студента" value="${esc(state.attQuery)}"><select class="filter" id="att-status-filter"><option value="all">Все отклонения</option>${['absent','sick','left_early'].map(x=>`<option value="${x}" ${state.attStatusFilter===x?'selected':''}>${attLabels[x]}</option>`).join('')}</select></div><div class="att-exceptions">${exceptions.slice(0,150).map(m=>`<div><span class="att-tag ${m.status}">${m.practice?(m.status==='absent'?'Нет на практике':'Больничный на практике'):attLabels[m.status]}</span><b>${esc(studentsById.get(m.student_id)?.full_name||'Студент')}</b><span>${esc(data.groups.find(g=>g.id===m.group_id)?.name||'')} · ${fmt(m.day+'T12:00:00Z')}</span></div>`).join('')||'<div class="empty">Записей по фильтру нет.</div>'}</div>${exceptions.length>150?`<p class="quiet">Показаны первые 150 записей из ${exceptions.length}; все доступны в Excel.</p>`:''}</section></div>
       <div class="att-annual-stack">${attendanceRiskPanel(groupId)}${studentEventsPanel(groupId)}</div>`;
   }
   function reportsView() {
@@ -1041,7 +1089,20 @@
   }
   function attendanceStudentForm(s) {
     const g=data.groups.find(x=>x.id===(s?.group_id||state.attGroup));
-    return modalFrame(s?'Карточка студента':'Добавить студента',`${g?.name||''} · ${state.attYear}`,`<form id="att-student-form" data-id="${esc(s?.id||'')}"><div class="field"><label>Фамилия, имя, отчество *</label><input name="full_name" required minlength="3" maxlength="180" value="${esc(s?.full_name||'')}" placeholder="Введите ФИО"></div><label class="checkchip"><input type="checkbox" name="excluded" ${s?.excluded?'checked':''}> Не посещает занятия — скрыть из текущей ведомости</label><p class="quiet">Изменение ФИО, прибытие и выбытие попадают в журнал учебного года. Прошлые отметки сохраняются. Дата рождения и адрес здесь не хранятся.</p><div class="modal-actions">${s&&!s.removed_at?`<button type="button" class="button danger" data-action="att-student-remove" data-id="${esc(s.id)}">Вывести из списка</button>`:''}<button class="button primary">${s?.removed_at?'Восстановить и сохранить':'Сохранить'}</button></div></form>`);
+    return modalFrame(s?'Карточка студента':'Добавить студента',`${g?.name||''} · ${state.attYear}`,`<form id="att-student-form" data-id="${esc(s?.id||'')}"><div class="field"><label>Фамилия, имя, отчество *</label><input name="full_name" required minlength="3" maxlength="180" value="${esc(s?.full_name||'')}" placeholder="Введите ФИО"></div><label class="checkchip"><input type="checkbox" name="excluded" ${s?.excluded?'checked':''}> Взрослый освобождённый — убрать из ежедневной ведомости и аналитики</label><p class="quiet">Освобождённый остаётся в численности группы и Excel-списке, отдельно от выбывших. Изменения ФИО и выбытие сохраняются в журнале.</p><div class="modal-actions">${s&&!s.removed_at?`<button type="button" class="button danger" data-action="att-student-remove" data-id="${esc(s.id)}">Вывести из списка</button>`:''}${s&&!s.removed_at&&!s.excluded?`<button type="button" class="button" data-action="att-practice-open" data-id="${esc(s.id)}">Производственная практика</button>`:''}<button class="button primary">${s?.removed_at?'Восстановить и сохранить':'Сохранить'}</button></div></form>`);
+  }
+  function attendancePracticeForm(m) {
+    const store=attendanceStore(),period=store.practice.find(p=>p.id===m.periodId),group=data.groups.find(g=>g.id===(period?.group_id||state.attGroup));
+    if(!group)return '';
+    const students=store.students.filter(s=>s.group_id===group.id&&!s.removed_at&&!s.excluded).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
+    const periods=store.practice.filter(p=>p.group_id===group.id&&!p.deleted_at).sort((a,b)=>b.start_on.localeCompare(a.start_on));
+    const [first,last]=yearBounds(group.academic_year),start=period?.start_on||state.attDay,end=period?.end_on||state.attDay;
+    return modalFrame('Производственная практика',`${group.name} · ${group.academic_year} · директор и администрация`,
+      `<p class="quiet">Для выбранных студентов практика запланирована с начальной по конечную дату включительно. По прошедшим учебным дням она учитывается как посещение; «Нет на практике» и «Больничный» меняют результат. Выходные не считаются, будущие дни ещё не входят в аналитику.</p>
+      <form id="att-practice-form" data-period="${esc(period?.id||'')}"><div class="grid-2"><div class="field"><label>С даты</label><input name="start" type="date" min="${first}-01" max="${last}-31" value="${esc(start)}" required></div><div class="field"><label>По дату включительно</label><input name="end" type="date" min="${first}-01" max="${last}-31" value="${esc(end)}" required></div></div>
+      ${period?`<p><strong>Студент:</strong> ${esc(store.students.find(s=>s.id===period.student_id)?.full_name||'—')}</p>`:`<div class="field"><label>Выберите студентов группы</label><div class="practice-student-list">${students.map(s=>`<label class="checkchip"><input type="checkbox" name="students" value="${esc(s.id)}" ${m.id===s.id?'checked':''}> ${esc(s.full_name)}</label>`).join('')||'<span class="quiet">Нет доступных студентов.</span>'}</div></div>`}
+      <div class="modal-actions"><button type="button" class="button" data-action="close-modal">Закрыть</button><button class="button primary">${period?'Сохранить период':'Назначить практику'}</button></div></form>
+      <div class="practice-periods"><h3>Назначенные периоды · ${periods.length}</h3>${periods.map(p=>`<div><span><b>${esc(store.students.find(s=>s.id===p.student_id)?.full_name||'Студент')}</b><small>${esc(p.start_on)} — ${esc(p.end_on)}</small></span><button class="button small" data-action="att-practice-edit" data-id="${esc(p.id)}">Изменить</button><button class="button small danger" data-action="att-practice-delete" data-id="${esc(p.id)}">Удалить</button></div>`).join('')||'<p class="quiet">Периодов пока нет.</p>'}</div>`,true);
   }
   function attendanceNotesForm(s) {
     const notes=attendanceStore().notes.filter(n=>n.student_id===s.id).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
@@ -1061,7 +1122,7 @@
     return modalFrame('Кураторы группы',`${g.name} · ${g.academic_year}`,`<div class="att-assigned">${assigned.map(c=>`<div><span>${esc(profile(c.user_id).full_name)}</span><button class="button small danger" data-action="att-assign-remove" data-id="${esc(g.id)}" data-user="${esc(c.user_id)}">Открепить</button></div>`).join('')||'<p class="quiet">Кураторы пока не назначены.</p>'}</div><div class="field"><label>Выберите сотрудника</label><select id="att-curator-person">${(data.profiles||[]).filter(p=>p.active&&!assigned.some(c=>c.user_id===p.id)).map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} · ${esc(roles[p.role])}</option>`).join('')}</select></div><div class="modal-actions"><button class="button primary" data-action="att-assign-save" data-id="${esc(g.id)}" ${assigned.length===(data.profiles||[]).filter(p=>p.active).length?'disabled':''}>Назначить куратором</button></div>`);
   }
   function attendancePresentationForm() {
-    return modalFrame('Презентация посещаемости',`${monthName(state.attMonth)} · ${state.attYear}`,`<p class="quiet">Выберите страницы. Самостоятельный HTML-файл откроется без подключения к платформе; для PDF используйте печать из браузера.</p><form id="att-presentation-form"><div class="checkboxes">${[['summary','Общие показатели'],['groups','Рейтинг групп'],['trend','Динамика за учебный год'],['risks','Длительные отклонения'],['movement','Движение студентов'],['left','Ушедшие с занятий по фамилии'],['exceptions','Отсутствующие по фамилии']].map(([key,label])=>`<label class="checkchip"><input type="checkbox" name="section" value="${key}" checked> ${label}</label>`).join('')}</div><div class="modal-actions"><button class="button primary">Скачать презентацию</button></div></form>`);
+    return modalFrame('Презентация посещаемости',`${monthName(state.attMonth)} · ${state.attYear}`,`<p class="quiet">Выберите страницы. Самостоятельный HTML-файл откроется без подключения к платформе; для PDF используйте печать из браузера.</p><form id="att-presentation-form"><div class="checkboxes">${[['summary','Общие показатели'],['groups','Рейтинг групп'],['trend','Динамика за учебный год'],['practice','Производственная практика'],['risks','Длительные отклонения'],['movement','Движение студентов'],['left','Ушедшие с занятий по фамилии'],['exceptions','Отсутствующие по фамилии']].map(([key,label])=>`<label class="checkchip"><input type="checkbox" name="section" value="${key}" checked> ${label}</label>`).join('')}</div><div class="modal-actions"><button class="button primary">Скачать презентацию</button></div></form>`);
   }
   function importForm() {
     const rows = state.importRows;
@@ -1095,6 +1156,7 @@
     if (m.type === 'office') return `<div class="modal-backdrop office-backdrop"><section class="office-modal" role="dialog" aria-modal="true" aria-label="Редактор документа"><header class="office-top"><div><h2>${esc(m.name)}</h2><p>${m.editable?'Совместное редактирование Word/Excel · сохранение в поручении':'Просмотр документа'} · версия ${m.version}</p></div><button class="button" data-action="office-close">Закрыть редактор</button></header><div id="office-container" class="office-container" aria-label="Редактор документа"></div></section></div>`;
     if (m.type === 'office-history') { const item=(data.attachments||[]).find(a=>a.id===m.id); return item?officeHistory(item):''; }
     if (m.type === 'att-student') return attendanceStudentForm(attendanceStore().students.find(s=>s.id===m.id));
+    if (m.type === 'att-practice') return attendancePracticeForm(m);
     if (m.type === 'att-case') return attendanceCaseForm(m.id);
     if (m.type === 'att-notes') {const s=attendanceStore().students.find(x=>x.id===m.id);return s?attendanceNotesForm(s):'';}
     if (m.type === 'att-holidays') {const g=data.groups.find(x=>x.id===state.attGroup);return g?attendanceHolidaysForm(g):'';}
@@ -1592,25 +1654,62 @@
     window.scrollTo?.(0, pageTop);
   }
   async function refreshAttendance(keepScroll = false) { if(demo)saveDemo();else await loadAttendanceData();if(keepScroll)renderAttendanceAtScroll();else render(); }
+  function closeDemoPractice(studentId,day) {
+    const yesterday=new Date(Date.parse(day+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+    for(const p of data.studentPractice.filter(x=>x.student_id===studentId&&!x.deleted_at&&x.end_on>=day)){
+      if(p.start_on>=day){p.deleted_at=new Date().toISOString();p.deleted_by=me().id;}
+      else {p.end_on=yesterday;p.updated_by=me().id;}
+    }
+  }
   async function saveAttendanceStudent(form) {
     const id=form.dataset.id||null,fields=new FormData(form),g=data.groups.find(x=>x.id===state.attGroup),name=String(fields.get('full_name')||'').trim().replace(/\s+/g,' '),excluded=fields.get('excluded')==='on';
     if(!g?.active||!canAdminStudents()||name.length<3)throw new Error('Добавление и изменение студентов доступны директору и администрации');
     const now=new Date().toISOString(),day=localDay();
-    if(demo){data.studentEvents||=[];if(id){const s=data.students.find(x=>x.id===id&&x.group_id===g.id);if(!s)throw new Error('Студент не найден в группе');const old={...s};Object.assign(s,{full_name:name,excluded,excluded_since:excluded?(s.excluded_since||day):null,removed_at:null,updated_at:now});if(old.full_name!==name)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:'renamed',previous_name:old.full_name,new_name:name,effective_on:day,actor_id:me().id,created_at:now});if(old.excluded!==excluded)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:excluded?'excluded':'included',effective_on:day,actor_id:me().id,created_at:now});if(old.removed_at)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:'restored',new_name:name,effective_on:day,actor_id:me().id,created_at:now});}else{const student={id:uid(),group_id:g.id,full_name:name,excluded,excluded_since:excluded?day:null,enrolled_on:day,removed_at:null,created_at:now};data.students.push(student);data.studentEvents.push({id:uid(),student_id:student.id,group_id:g.id,event_type:'arrived',new_name:name,effective_on:day,actor_id:me().id,created_at:now});}}
+    if(demo){data.studentEvents||=[];if(id){const s=data.students.find(x=>x.id===id&&x.group_id===g.id);if(!s)throw new Error('Студент не найден в группе');const old={...s};Object.assign(s,{full_name:name,excluded,excluded_since:excluded?(s.excluded_since||day):null,removed_at:null,updated_at:now});if(excluded&&!old.excluded)closeDemoPractice(id,day);if(old.full_name!==name)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:'renamed',previous_name:old.full_name,new_name:name,effective_on:day,actor_id:me().id,created_at:now});if(old.excluded!==excluded)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:excluded?'excluded':'included',effective_on:day,actor_id:me().id,created_at:now});if(old.removed_at)data.studentEvents.push({id:uid(),student_id:id,group_id:g.id,event_type:'restored',new_name:name,effective_on:day,actor_id:me().id,created_at:now});}else{const student={id:uid(),group_id:g.id,full_name:name,excluded,excluded_since:excluded?day:null,enrolled_on:day,removed_at:null,created_at:now};data.students.push(student);data.studentEvents.push({id:uid(),student_id:student.id,group_id:g.id,event_type:'arrived',new_name:name,effective_on:day,actor_id:me().id,created_at:now});}}
     else await rpc('save_student',{p_group:g.id,p_student:id,p_name:name,p_excluded:excluded});
     state.modal=null;await refreshAttendance();flash('Карточка студента сохранена');
   }
   async function removeAttendanceStudent(id) {
     const s=attendanceStore().students.find(x=>x.id===id);
     if(!s||!canAdminStudents()||s.removed_at)throw new Error('Студент недоступен для вывода из списка');
-    if(demo){s.removed_at=new Date().toISOString();(data.studentEvents||=[]).push({id:uid(),student_id:id,group_id:s.group_id,event_type:'departed',previous_name:s.full_name,effective_on:localDay(),actor_id:me().id,created_at:s.removed_at});}
+    if(demo){s.removed_at=new Date().toISOString();closeDemoPractice(id,localDay());(data.studentEvents||=[]).push({id:uid(),student_id:id,group_id:s.group_id,event_type:'departed',previous_name:s.full_name,effective_on:localDay(),actor_id:me().id,created_at:s.removed_at});}
     else await rpc('remove_student',{p_student:id});
-    state.modal=null;await refreshAttendance();flash(`«${s.full_name}» выведен из списка. Его можно восстановить в разделе «Выбывшие и скрытые».`);
+    state.modal=null;await refreshAttendance();flash(`«${s.full_name}» выведен из списка. Его можно восстановить в разделе «Выбывшие».`);
+  }
+  async function saveAttendancePractice(form) {
+    if(!canAdminStudents())throw new Error('Практику назначают директор и администрация');
+    const fields=new FormData(form),period=attendanceStore().practice.find(p=>p.id===form.dataset.period),
+      group=data.groups.find(g=>g.id===(period?.group_id||state.attGroup)),start=String(fields.get('start')||''),end=String(fields.get('end')||'');
+    if(!group?.active||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)
+      ||start>end||!inYear(start,group.academic_year)||!inYear(end,group.academic_year))throw new Error('Выберите даты внутри учебного года группы');
+    const ids=period?[period.student_id]:[...new Set(fields.getAll('students'))];
+    if(!ids.length||ids.length>500)throw new Error('Выберите студентов');
+    const store=attendanceStore();
+    for(const id of ids){const s=store.students.find(x=>x.id===id&&x.group_id===group.id);
+      if(!s||s.excluded||s.removed_at||s.enrolled_on>start)throw new Error('Выберите действующих студентов и дату после их поступления');
+      if(store.practice.some(p=>p.student_id===id&&p.id!==period?.id&&!p.deleted_at&&p.start_on<=end&&p.end_on>=start))throw new Error(`Период пересекается с практикой: ${s.full_name}`);
+    }
+    if(demo){if(period)Object.assign(period,{start_on:start,end_on:end,updated_by:me().id,updated_at:new Date().toISOString()});
+      else for(const id of ids)data.studentPractice.push({id:uid(),group_id:group.id,student_id:id,start_on:start,end_on:end,created_by:me().id});saveDemo();}
+    else if(period)await rpc('edit_student_practice',{p_period:period.id,p_start:start,p_end:end});
+    else await rpc('add_student_practice',{p_group:group.id,p_students:ids,p_start:start,p_end:end});
+    state.modal=null;await refreshAttendance(true);flash(`Практика сохранена · студентов: ${ids.length}`);
+  }
+  async function deleteAttendancePractice(id) {
+    if(!canAdminStudents())throw new Error('Удалить практику может директор или администрация');
+    const period=attendanceStore().practice.find(p=>p.id===id&&!p.deleted_at);
+    if(!period||!data.groups.find(g=>g.id===period.group_id)?.active)throw new Error('Период практики недоступен');
+    if(!window.confirm('Удалить период практики? Его дни перестанут учитываться как практика.'))return;
+    if(demo){period.deleted_at=new Date().toISOString();period.deleted_by=me().id;saveDemo();}
+    else await rpc('delete_student_practice',{p_period:id});
+    await refreshAttendance(true);state.modal={type:'att-practice'};render();flash('Период практики удалён');
   }
   async function markAttendanceStudent(id,status) {
     const store=attendanceStore(),s=store.students.find(x=>x.id===id),g=data.groups.find(x=>x.id===s?.group_id),day=state.attDay;
     if(!s||!g?.active||!canEditAttendance(g.id)||!studentInRoster(s,day)||s.excluded||s.removed_at||attendanceHoliday(g.id,day)||day>localDay()||!inYear(day,g.academic_year))throw new Error('Этот день или студент недоступен для отметки');
-    if(status&&!attLabels[status])throw new Error('Неизвестная отметка');
+    const period=practiceFor(id,day);
+    if(period&&(!canAdminStudents()||!['','absent','sick'].includes(status)))throw new Error('Исключения на практике отмечают директор и администрация');
+    if(!period&&status&&!['present','absent','sick','left_early'].includes(status))throw new Error('Неизвестная отметка');
     if(!demo)await rpc('set_attendance_mark',{p_student:id,p_day:day,p_status:status||null});
     const old=store.marks.findIndex(m=>m.student_id===id&&m.day===day);
     if(old>=0)store.marks.splice(old,1);
@@ -1619,14 +1718,14 @@
       const month=day.slice(0,7),current=attCounts(attendanceMonthMarks(g.id));
       let summary=store.summary.find(x=>x.group_id===g.id&&x.month===month);
       if(!summary){summary={group_id:g.id,month};store.summary.push(summary);}
-      Object.assign(summary,{present:current.present,absent:current.absent,sick:current.sick,left_early:current.left_early});
+      Object.assign(summary,{present:current.present+current.practice_present,absent:current.absent,sick:current.sick,left_early:current.left_early});
     }
     renderAttendanceAtScroll();
   }
   async function bulkAttendancePresent(id) {
     const g=data.groups.find(x=>x.id===id);
     if(!g?.active||!canEditAttendance(id)||attendanceHoliday(id,state.attDay)||state.attDay>localDay())throw new Error('Этот день недоступен');
-    const missing=eligibleStudents(id).filter(s=>!attendanceMark(s.id,state.attDay));
+    const missing=eligibleStudents(id).filter(s=>!practiceFor(s.id,state.attDay)&&!attendanceMark(s.id,state.attDay));
     if(!missing.length){flash('Все студенты уже отмечены');return;}
     if(demo)for(const s of missing)data.attendanceMarks.push({id:uid(),group_id:id,student_id:s.id,day:state.attDay,status:'present',updated_by:me().id});
     else await rpc('mark_attendance_present',{p_group:id,p_day:state.attDay});
@@ -1891,7 +1990,7 @@
   function exportList(which) {
     const date=localDay();let rows,name;
     if(which==='people'&&canExportReports()){name='сотрудники';rows=[['ФИО','Должность','Роль','Куратор','Группы','Активен'],...(data.profiles||[]).map(p=>[p.full_name,p.position||'',roles[p.role]||'',p.is_curator?'Да':'Нет',(data.groupCurators||[]).filter(c=>c.user_id===p.id).map(c=>data.groups.find(g=>g.id===c.group_id)?.name).filter(Boolean).join(', '),p.active?'Да':'Нет'])];}
-    else if(which==='groups'&&canExportReports()){name='группы';rows=[['Учебный год','Группа','Курс','Студентов сейчас','Кураторы','Архив'],...(data.groups||[]).map(g=>[g.academic_year,g.name,g.course||'',attendanceStore().students.filter(s=>s.group_id===g.id&&!s.removed_at&&!s.excluded).length,(data.groupCurators||[]).filter(c=>c.group_id===g.id).map(c=>profile(c.user_id).full_name).join(', '),g.active?'Нет':'Да'])];}
+    else if(which==='groups'&&canExportReports()){name='группы';rows=[['Учебный год','Группа','Курс','Студентов сейчас','Взрослых освобождённых','Кураторы','Архив'],...(data.groups||[]).map(g=>[g.academic_year,g.name,g.course||'',attendanceStore().students.filter(s=>s.group_id===g.id&&!s.removed_at).length,attendanceStore().students.filter(s=>s.group_id===g.id&&!s.removed_at&&s.excluded).length,(data.groupCurators||[]).filter(c=>c.group_id===g.id).map(c=>profile(c.user_id).full_name).join(', '),g.active?'Нет':'Да'])];}
     else if(which==='review'&&canManage()){name='на_проверке';rows=[['Поручение','Автор','Исполнитель','Срок','Отправлено','Комментарий'],...(data.assignments||[]).filter(a=>a.status==='submitted'&&(isDirector()||task(a.task_id)?.creator_id===me().id)).map(a=>[task(a.task_id)?.title,profile(task(a.task_id)?.creator_id).full_name,profile(a.user_id).full_name,task(a.task_id)?.due_at?fmt(task(a.task_id).due_at):'',fmtTime(a.submitted_at||a.updated_at),a.submission_note||''])];}
     else if(which==='tasks'){name='поручения';rows=[['Поручение','Автор','Исполнитель','Срок','Состояние','Результат'],...(data.assignments||[]).filter(a=>task(a.task_id)).map(a=>[task(a.task_id)?.title,profile(task(a.task_id)?.creator_id).full_name,profile(a.user_id).full_name,fmt(task(a.task_id)?.due_at),states[task(a.task_id)?.state]||'',statuses[a.status]?.[0]||''])];}
     else throw new Error('Недоступен список для экспорта');
@@ -1926,9 +2025,9 @@
     const chosen=state.view==='attendance'?groups.filter(g=>g.id===state.attGroup):groups.filter(g=>state.attAnalyticsGroup==='all'||g.id===state.attAnalyticsGroup);
     const ids=new Set(chosen.map(g=>g.id)),store=attendanceStore();
     const first=`${state.attMonth}-01`,last=`${state.attMonth}-${daysInMonth(state.attMonth)}`;
-    const students=store.students.filter(s=>ids.has(s.group_id)&&(!s.enrolled_on||s.enrolled_on<=last)&&(!s.removed_at||s.removed_at.slice(0,10)>=first)&&(!s.excluded||!s.excluded_since||s.excluded_since>=first)).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
+    const students=store.students.filter(s=>ids.has(s.group_id)&&(!s.enrolled_on||s.enrolled_on<=last)&&(!s.removed_at||s.removed_at.slice(0,10)>=first)).sort((a,b)=>a.full_name.localeCompare(b.full_name,'ru'));
     const byStudent=new Map(students.map(s=>[s.id,s]));
-    const marks=store.marks.filter(m=>ids.has(m.group_id)&&m.day.startsWith(state.attMonth)&&studentInHistory(byStudent.get(m.student_id),m.day)&&!attendanceHoliday(m.group_id,m.day));
+    const marks=chosen.flatMap(g=>attendanceMonthMarks(g.id)).filter(m=>byStudent.has(m.student_id));
     return {groups:chosen,students,byStudent,marks,store};
   }
   function exportAttendance(kind) {
@@ -1936,22 +2035,31 @@
     const {groups,students,byStudent,marks,store}=attendanceReportData();
     const groupName=id=>groups.find(g=>g.id===id)?.name||'';
     const prefix=`ФСХК_посещаемость_${state.attMonth}`;
+    const studentStatus=s=>s.removed_at?'Выбыл':s.excluded?'Взрослый освобождённый':'Учится';
+    const rosterRows=[['Группа','ФИО','Статус в группе','Дата поступления'],...students.map(s=>[groupName(s.group_id),s.full_name,studentStatus(s),s.enrolled_on||''])];
+    const practiceRows=(store.practiceSummary||[]).filter(r=>groups.some(g=>g.id===r.group_id));
+    const practiceTable=[['Месяц','Группа','Студент','На практике','Нет на практике','Больничный','Посещение практики %'],...practiceRows.map(r=>{const c=practiceTotals([r]);return [r.month,groupName(r.group_id),store.students.find(s=>s.id===r.student_id)?.full_name||'',c.attended,c.absent,c.sick,c.pct??''];})];
+    const practicePeriods=[['Группа','ФИО','С','По','Статус студента'],...store.practice.filter(p=>groups.some(g=>g.id===p.group_id)&&!p.deleted_at).map(p=>{const s=store.students.find(x=>x.id===p.student_id);return [groupName(p.group_id),s?.full_name||'',p.start_on,p.end_on,s?studentStatus(s):''];})];
     if(kind==='roster') {
       const days=Array.from({length:daysInMonth(state.attMonth)},(_,i)=>`${state.attMonth}-${String(i+1).padStart(2,'0')}`);
-      const look=new Map(marks.map(m=>[`${m.student_id}:${m.day}`,m.status]));
-      const rows=[['Группа','ФИО',...days.map(d=>d.slice(8)), 'Есть','Нет','Больничный','Ушёл с занятий','Посещение %']];
-      for(const s of students){const statuses=days.map(day=>attendanceHoliday(s.group_id,day)?'holiday':look.get(`${s.id}:${day}`)||'');const c=attCounts(statuses.filter(x=>x&&x!=='holiday').map(status=>({status})));rows.push([groupName(s.group_id),s.full_name,...statuses.map(x=>attCodes[x]||''),c.present,c.absent,c.sick,c.left_early,c.pct??'']);}
-      excelDownload(`${prefix}_ведомость`,[{name:'Ведомость',rows}]);return;
+      const look=new Map(marks.map(m=>[`${m.student_id}:${m.day}`,m]));
+      const rows=[['Группа','ФИО','Статус',...days.map(d=>d.slice(8)), 'Есть','На практике','Нет','Больничный','Ушёл с занятий','Посещение %']];
+      for(const s of students){const entries=days.map(day=>s.excluded?null:attendanceHoliday(s.group_id,day)?{status:'holiday'}:look.get(`${s.id}:${day}`)||null),c=attCounts(entries.filter(x=>x?.status&&x.status!=='holiday'));rows.push([groupName(s.group_id),s.full_name,studentStatus(s),...entries.map(m=>m?.practice&&m.status==='absent'?'НП':m?.practice&&m.status==='sick'?'БП':attCodes[m?.status]||''),c.present,c.practice_present,c.absent,c.sick,c.left_early,c.pct??'']);}
+      excelDownload(`${prefix}_ведомость`,[{name:'Ведомость',rows},{name:'Состав группы',rows:rosterRows},{name:'Периоды практики',rows:practicePeriods}]);return;
     }
     if(kind==='exceptions') {
       const filtered=marks.filter(m=>['absent','sick','left_early'].includes(m.status)).filter(m=>state.attStatusFilter==='all'||m.status===state.attStatusFilter).filter(m=>byStudent.get(m.student_id).full_name.toLowerCase().includes(state.attQuery.toLowerCase()));
-      excelDownload(`${prefix}_по_фамилиям`,[{name:'Отклонения',rows:[['Дата','Группа','ФИО','Отметка','Примечание'],...filtered.sort((a,b)=>a.day.localeCompare(b.day)).map(m=>[m.day,groupName(m.group_id),byStudent.get(m.student_id).full_name,attLabels[m.status],store.notes.filter(n=>n.student_id===m.student_id).map(n=>n.body).join(' | ')])]}]);return;
+      excelDownload(`${prefix}_по_фамилиям`,[{name:'Отклонения',rows:[['Дата','Группа','ФИО','Место','Отметка','Примечание'],...filtered.sort((a,b)=>a.day.localeCompare(b.day)).map(m=>[m.day,groupName(m.group_id),byStudent.get(m.student_id).full_name,m.practice?'Практика':'Занятия',attLabels[m.status],store.notes.filter(n=>n.student_id===m.student_id).map(n=>n.body).join(' | ')])]}]);return;
+    }
+    if(kind==='practice') {
+      const exceptions=marks.filter(m=>m.practice&&['absent','sick'].includes(m.status));
+      excelDownload(`${prefix}_практика`,[{name:'По студентам',rows:[practiceTable[0],...practiceTable.slice(1).filter(r=>r[0]===state.attMonth)]},{name:'Исключения',rows:[['Дата','Группа','ФИО','Отметка'],...exceptions.map(m=>[m.day,groupName(m.group_id),byStudent.get(m.student_id)?.full_name||'',attLabels[m.status]])]},{name:'Периоды',rows:practicePeriods},{name:'Состав группы',rows:rosterRows}]);return;
     }
     if(kind==='analytics') {
-      const rows=[['Учебный год','Месяц','Группа','Всего отметок','Посетили (включая ушедших)','Нет','Больничный','Ушли с занятий','Посещение %']];
-      for(const g of groups){const c=attCounts(marks.filter(m=>m.group_id===g.id));rows.push([state.attYear,state.attMonth,g.name,c.total,c.visited,c.absent,c.sick,c.left_early,c.pct??'']);}
-      const total=attCounts(marks);rows.push([state.attYear,state.attMonth,'Все группы',total.total,total.visited,total.absent,total.sick,total.left_early,total.pct??'']);
-      excelDownload(`${prefix}_аналитика`,[{name:'По группам',rows}]);return;
+      const rows=[['Учебный год','Месяц','Группа','В составе','Взрослых освобождённых','Всего отмечено','Посетили, включая практику','Дней на практике','Нет','Больничный','Ушли с занятий','Посещение %']];
+      for(const g of groups){const c=attCounts(marks.filter(m=>m.group_id===g.id)),members=store.students.filter(s=>s.group_id===g.id&&!s.removed_at);rows.push([state.attYear,state.attMonth,g.name,members.length,members.filter(s=>s.excluded).length,c.total,c.visited,c.practice_present,c.absent,c.sick,c.left_early,c.pct??'']);}
+      const total=attCounts(marks);rows.push([state.attYear,state.attMonth,'Все группы',groups.reduce((n,g)=>n+store.students.filter(s=>s.group_id===g.id&&!s.removed_at).length,0),groups.reduce((n,g)=>n+store.students.filter(s=>s.group_id===g.id&&!s.removed_at&&s.excluded).length,0),total.total,total.visited,total.practice_present,total.absent,total.sick,total.left_early,total.pct??'']);
+      excelDownload(`${prefix}_аналитика`,[{name:'По группам',rows},{name:'Практика',rows:[practiceTable[0],...practiceTable.slice(1).filter(r=>r[0]===state.attMonth)]},{name:'Состав группы',rows:rosterRows}]);return;
     }
     if(kind==='events'||kind==='year') {
       if(!canAttendAnalyze())throw new Error('Годовые отчёты доступны директору, администрации и рабочему персоналу');
@@ -1960,7 +2068,8 @@
       const yearRows=[['Группа','ФИО','Есть','Нет','Больничный','Ушёл с занятий','Последнее посещение','Последняя отметка','Дней подряд без занятий'],...store.snapshot.filter(r=>groups.some(g=>g.id===r.group_id)).map(r=>[groupName(r.group_id),store.students.find(s=>s.id===r.student_id)?.full_name||'',Number(r.present)||0,Number(r.absent)||0,Number(r.sick)||0,Number(r.left_early)||0,r.last_attended||'',r.last_marked||'',Number(r.consecutive_any)||0])];
       const summaryRows=[['Месяц','Группа','Есть','Нет','Больничный','Ушёл с занятий','Посещение %'],...store.summary.filter(r=>groups.some(g=>g.id===r.group_id)).map(r=>{const c=attFromSummary([r]);return [r.month,groupName(r.group_id),c.present,c.absent,c.sick,c.left_early,c.pct??''];})];
       const caseRows=[['Группа','ФИО','Причина','Состояние','Последнее посещение','Нет за год','Больничный за год','Примечание'],...attendanceRiskRows(state.attAnalyticsGroup==='all'?null:state.attAnalyticsGroup).map(r=>[r.g.name,r.s.full_name,r.reason,{active:'В работе',watching:'Наблюдение',closed:'Закрыт'}[r.saved?.status]||'Новый',r.last_attended||'',Number(r.absent)||0,Number(r.sick)||0,r.saved?.note||''])];
-      excelDownload(`ФСХК_учебный_год_${state.attYear.replace('/','-')}`,[{name:'Динамика',rows:summaryRows},{name:'По студентам',rows:yearRows},{name:'Случаи',rows:caseRows},{name:'Движение студентов',rows:eventRows}]);return;
+      const yearMembers=[['Группа','ФИО','Статус','Дата поступления'],...store.students.filter(s=>groups.some(g=>g.id===s.group_id)).map(s=>[groupName(s.group_id),s.full_name,studentStatus(s),s.enrolled_on||''])];
+      excelDownload(`ФСХК_учебный_год_${state.attYear.replace('/','-')}`,[{name:'Динамика',rows:summaryRows},{name:'По студентам',rows:yearRows},{name:'Практика по месяцам',rows:practiceTable},{name:'Периоды практики',rows:practicePeriods},{name:'Состав группы',rows:yearMembers},{name:'Случаи',rows:caseRows},{name:'Движение студентов',rows:eventRows}]);return;
     }
     throw new Error('Неизвестный формат отчёта');
   }
@@ -1977,6 +2086,7 @@
       const months=Array.from({length:12},(_,i)=>shiftMonth(yearBounds(state.attYear)[0],i));
       pages.push(slide('Динамика за учебный год',months.map(month=>{const c=attFromSummary(attendanceStore().summary.filter(r=>r.month===month&&groups.some(g=>g.id===r.group_id)));return `<div class="bar"><b style="min-width:110px">${esc(monthName(month))}</b><span class="track"><span class="fill" style="display:block;width:${c.pct??0}%"></span></span><strong>${c.pct??'—'}%</strong></div>`;}).join(''),pages.length+2));
     }
+    if(sections.includes('practice')){const rows=(attendanceStore().practiceSummary||[]).filter(r=>r.month===state.attMonth&&groups.some(g=>g.id===r.group_id)),c=practiceTotals(rows);pages.push(slide('Производственная практика',`<div class="metrics"><div class="metric"><strong>${c.attended}</strong><span>На практике</span></div><div class="metric"><strong>${c.absent}</strong><span>Отсутствовали</span></div><div class="metric"><strong>${c.sick}</strong><span>Больничный</span></div><div class="metric"><strong>${c.pct??'—'}%</strong><span>Посещение практики</span></div></div><table><thead><tr><th>Группа</th><th>Посетили</th><th>Нет</th><th>Больничный</th></tr></thead><tbody>${groups.map(g=>{const row=practiceTotals(rows.filter(r=>r.group_id===g.id));return `<tr><td>${esc(g.name)}</td><td>${row.attended}</td><td>${row.absent}</td><td>${row.sick}</td></tr>`;}).join('')}</tbody></table>`,pages.length+2));}
     if(sections.includes('risks')){const rows=attendanceRiskRows(state.attAnalyticsGroup==='all'?null:state.attAnalyticsGroup).filter(r=>r.severity!=='closed').slice(0,10);pages.push(slide('Длительные отклонения',`<table><thead><tr><th>Группа</th><th>Студент</th><th>Основание</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.name)}</td><td>${esc(r.s.full_name)}</td><td>${esc(r.reason)}</td></tr>`).join('')||'<tr><td colspan="3">Случаев нет</td></tr>'}</tbody></table>`,pages.length+2));}
     if(sections.includes('movement')){const entries=attendanceStore().events.filter(e=>groups.some(g=>g.id===e.group_id)&&['arrived','departed','renamed'].includes(e.event_type));const counters=['arrived','departed','renamed'].map(type=>`${studentEventLabels[type]}: ${entries.filter(e=>e.event_type===type).length}`).join(' · ');pages.push(slide('Движение студентов за учебный год',`<p>${esc(counters)}</p><table><thead><tr><th>Дата</th><th>Группа</th><th>Изменение</th></tr></thead><tbody>${entries.slice(0,12).map(e=>`<tr><td>${esc(e.effective_on)}</td><td>${esc(groups.find(g=>g.id===e.group_id)?.name||'')}</td><td>${esc(e.event_type==='renamed'?`${e.previous_name||''} → ${e.new_name||''}`:`${studentEventLabels[e.event_type]}: ${e.new_name||e.previous_name||''}`)}</td></tr>`).join('')||'<tr><td colspan="3">Записей пока нет</td></tr>'}</tbody></table>`,pages.length+2));}
     for(const [key,title,kind] of [['left','Пришли и ушли с занятий','left_early'],['exceptions','Отсутствующие по фамилии','absent']])if(sections.includes(key)){
@@ -2054,6 +2164,9 @@
     if (action === 'att-month-step') { const next=shiftMonth(state.attMonth,Number(node.dataset.step));if(next<yearBounds(state.attYear)[0]||next>yearBounds(state.attYear)[1])return;state.attMonth=next;state.attDay=next+'-01';await loadAttendanceData();render();return; }
     if (action === 'att-day') {if(Date.now()<(state.attCalendarHoldUntil||0))return;state.attDay=node.dataset.day;render();return;}
     if (action === 'att-student-open') {const s=id?attendanceStore().students.find(x=>x.id===id):null;if(!canAdminStudents()||!data.groups.find(g=>g.id===(s?.group_id||state.attGroup))?.active)throw new Error('Карточки студентов изменяют директор и администрация');state.modal={type:'att-student',id};render();return;}
+    if (action === 'att-practice-open') {if(!canAdminStudents()||!data.groups.find(g=>g.id===state.attGroup)?.active)throw new Error('Практику назначают директор и администрация');state.modal={type:'att-practice',id};render();return;}
+    if (action === 'att-practice-edit') {if(!canAdminStudents()||!attendanceStore().practice.some(p=>p.id===id))throw new Error('Период практики недоступен');state.modal={type:'att-practice',periodId:id};render();return;}
+    if (action === 'att-practice-delete') return deleteAttendancePractice(id);
     if (action === 'att-student-remove') return removeAttendanceStudent(id);
     if (action === 'att-notes-open') {const s=attendanceStore().students.find(x=>x.id===id);if(!s||!canAttend())throw new Error('Студент недоступен');state.modal={type:'att-notes',id};render();return;}
     if (action === 'att-mark') return markAttendanceStudent(id,node.dataset.status);
@@ -2148,6 +2261,7 @@
       else if (form.id === 'bulk-reset-form') await bulkResetPasswords(form);
       else if (form.id === 'group-form') await saveGroup(form);
       else if (form.id === 'att-student-form') await saveAttendanceStudent(form);
+      else if (form.id === 'att-practice-form') await saveAttendancePractice(form);
       else if (form.id === 'att-case-form') await saveAttendanceCase(form);
       else if (form.id === 'att-holidays-form') await saveAttendanceHolidays(form);
       else if (form.id === 'att-note-form') await saveAttendanceNote(form);

@@ -137,7 +137,8 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
     settings:{analytics_roles:[]},tasks:[],assignments:[],events:[],attachments:[],conversations:[],members:[],messages:[],notifications:[],groupCurators:[{group_id:'g1',user_id:'d4'}],
     groups:[{id:'g1',name:'1ЖМ-1',academic_year:'2026/2027',course:1,active:true},{id:'g3',name:'3М-2',academic_year:'2026/2027',course:3,active:true}],
     students:[{id:'s1',group_id:'g1',full_name:'Тестовый Студент',excluded:false,removed_at:null}],attendanceMarks:[{id:'a1',group_id:'g1',student_id:'s1',day:'2027-05-12',status:'present'}],attendanceHolidays:[],
-    studentNotes:[{id:'n1',student_id:'s1',author_id:'d4',body:'История сохраняется',created_at:'2027-05-12T12:00:00Z'}]};
+    studentNotes:[{id:'n1',student_id:'s1',author_id:'d4',body:'История сохраняется',created_at:'2027-05-12T12:00:00Z'}],
+    studentPractice:[{id:'p1',group_id:'g1',student_id:'s1',start_on:'2027-05-12',end_on:'2027-05-20'}]};
   const futureStore=new Map([['fshk-demo',JSON.stringify(previous)]]);
   const NativeDate=Date;class FutureDate extends NativeDate {constructor(...args){super(...(args.length?args:['2027-08-31T20:00:00Z']))}static now(){return new NativeDate('2027-08-31T20:00:00Z').valueOf()}}
   const futureSandbox={...sandbox,Date:FutureDate,localStorage:{getItem:k=>futureStore.get(k)||null,setItem:(k,v)=>futureStore.set(k,v),removeItem:k=>futureStore.delete(k)}};
@@ -151,6 +152,8 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.ok(rolled.groupCurators.some(c=>c.group_id===moved.group_id&&c.user_id==='d4'));
   assert.ok(rolled.studentNotes.some(n=>n.student_id===moved.id&&n.origin_note_id==='n1'));
   assert.ok(rolled.attendanceMarks.some(m=>m.id==='a1'));
+  assert.equal(rolled.studentPractice.find(p=>p.id==='p1')?.group_id,'g1');
+  assert.ok(!rolled.studentPractice.some(p=>p.group_id===moved.group_id));
   vm.runInNewContext(code,futureSandbox);
   assert.equal(JSON.parse(futureStore.get('fshk-demo')).students.filter(s=>s.origin_student_id==='s1').length,1);
   console.log('PASS: отметки, исключение взрослых, выходные, импорт, отчёты, доступ куратора и перевод 1 сентября');
