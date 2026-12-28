@@ -4,3 +4,5 @@ project_id = "fshk-monitoring"
 verify_jwt = true
 [functions.office-editor]
 verify_jwt = false
+[functions.chat-retention]
+verify_jwt = false

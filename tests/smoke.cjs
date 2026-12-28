@@ -202,6 +202,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { action: 'message-readers', id: ownMessage.id } });
   assert.match(app.innerHTML, /Просмотры сообщения/);
   await click({ dataset: { action: 'close-modal' } });
+  sandbox.window.confirm = () => false; // Even when browser confirmations are suppressed.
   await click({ dataset: { action: 'message-delete', id: ownMessage.id } });
   assert.match(app.innerHTML, /Сообщение удалено/);
   await click({ dataset: { nav: 'dashboard' } }, 'nav');
@@ -220,6 +221,9 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { action: 'chat-filter', value: 'unread' } });
   assert.match(app.innerHTML, /Непрочитанных диалогов нет/);
   await click({ dataset: { action: 'chat-filter', value: 'all' } });
+  await click({ dataset: { nav: 'tasks' } }, 'nav');
+  assert.doesNotMatch(app.innerHTML, /class="mini-panel /);
+  await click({ dataset: { action: 'mini-chat' } });
   await click({ dataset: { action: 'mini-chat' } });
   assert.doesNotMatch(app.innerHTML, /class="mini-panel /);
   assert.match(app.innerHTML, /class="mini-launch " data-action="mini-chat" aria-label="Открыть чат/);

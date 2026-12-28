@@ -7,10 +7,11 @@ const document={getElementById:id=>id==='app'?app:nodes[id]||null,documentElemen
   createElement(){return {click(){downloads.push(this.download)},remove(){}}},addEventListener(type,fn){handlers[type]=fn},body:{append(){}},hidden:false};
 const URLMock={createObjectURL:()=>`blob:local`,revokeObjectURL(){}};
 let restoredScroll=null;
-const sandbox={document,window:{FSHK_CONFIG:{},confirm:()=>true,scrollY:410,scrollTo:(_x,y)=>{restoredScroll=y}},crypto:webcrypto,Date,Intl,Blob,URL:URLMock,
+const sandbox={document,window:{FSHK_CONFIG:{},confirm:()=>true,scrollY:410,scrollTo:(_x,y)=>{restoredScroll=y}},crypto:webcrypto,Date,Intl,Blob,TextEncoder,URL:URLMock,
   localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
   FormData:class {constructor(form){this.form=form}get(k){return this.form.fields?.[k]??''}getAll(k){return this.form.fields?.[k]??[]}},
   setTimeout,clearTimeout,setInterval,clearInterval,console};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../xlsx-export.js'),'utf8'),sandbox);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),sandbox);
 async function click(dataset,nav=false){const node={dataset};await handlers.click({target:{closest:q=>q===(nav?'[data-nav]':'[data-action]')?node:null}})}
 async function submit(id,fields,dataset={}){await handlers.submit({preventDefault(){},target:{id,fields,dataset}})}
@@ -89,19 +90,49 @@ const localDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Qyzy
   assert.match(app.innerHTML,/Группы по посещаемости/);
   assert.match(app.innerHTML,/Пришли и ушли/);
   await click({action:'att-export',kind:'analytics'});
-  assert.ok(downloads.some(name=>name.endsWith('_аналитика.csv')));
+  assert.ok(downloads.some(name=>name.endsWith('_аналитика.xlsx')));
+  await click({action:'att-export',kind:'year'});
+  assert.ok(downloads.some(name=>name.includes('учебный_год')&&name.endsWith('.xlsx')));
   await click({action:'att-presentation-open'});
   await submit('att-presentation-form',{section:['summary','groups','left']});
   assert.ok(downloads.some(name=>name.endsWith('.html')));
   await handlers.change({target:{id:'demo-role',value:'d4'}});
   await click({nav:'attendance'},true);
   assert.match(app.innerHTML,/1П-21/);
+  assert.doesNotMatch(app.innerHTML,/data-action="att-student-open"/);
+  assert.doesNotMatch(app.innerHTML,/>\+ Студент</);
   assert.doesNotMatch(app.innerHTML,/data-nav="groups"/);
   assert.doesNotMatch(app.innerHTML,/2ЭГС-9 · архив/);
   assert.doesNotMatch(app.innerHTML,/data-nav="attendance-analytics"/);
   for(const id of ['d3','d5']){await handlers.change({target:{id:'demo-role',value:id}});assert.doesNotMatch(app.innerHTML,/data-nav="groups"/);}
   await handlers.change({target:{id:'demo-role',value:'d2'}});
   assert.match(app.innerHTML,/data-nav="groups"/);
+  await click({nav:'attendance'},true);
+  await click({action:'att-student-open'});await submit('att-student-form',{full_name:'Первый Тестовый'},{id:''});
+  await click({action:'att-student-open'});await submit('att-student-form',{full_name:'Второй Тестовый'},{id:''});
+  const first=saved().students.find(s=>s.full_name==='Первый Тестовый'),second=saved().students.find(s=>s.full_name==='Второй Тестовый');
+  sandbox.window.confirm=()=>false; // Browser prompts may be suppressed: student removal still works.
+  await click({action:'att-student-open',id:first.id});await click({action:'att-student-remove',id:first.id});
+  await click({action:'att-student-open',id:second.id});await click({action:'att-student-remove',id:second.id});
+  assert.ok(saved().students.find(s=>s.id===first.id).removed_at&&saved().students.find(s=>s.id===second.id).removed_at);
+  assert.equal(saved().studentEvents.filter(e=>e.event_type==='departed'&&[first.id,second.id].includes(e.student_id)).length,2);
+  await click({nav:'attendance-analytics'},true);
+  assert.match(app.innerHTML,/Движение студентов/);
+  const recent=[];for(let offset=0;offset<14&&recent.length<3;offset++){
+    const date=new Date(`${today}T12:00:00Z`);date.setUTCDate(date.getUTCDate()-offset);
+    const day=date.toISOString().slice(0,10);if(day<`${startYear}-09-01`)break;
+    if(![0,6].includes(date.getUTCDay()))recent.push(day);
+  }
+  if(recent.length===3){
+    await click({action:'att-open-group',id:'demo-g1'});
+    for(const day of recent){if(!app.innerHTML.includes(`value="${day.slice(0,7)}"`))await handlers.change({target:{id:'att-month',value:day.slice(0,7)}});await click({action:'att-day',day});await click({action:'att-mark',id:'demo-s2',status:'absent'});}
+    await click({nav:'attendance-analytics'},true);
+    assert.ok(/Прогулы: 3 учебных дня подряд/.test(app.innerHTML));
+    await click({action:'att-risk-open',id:'demo-s2'});
+    await submit('att-case-form',{status:'closed',note:'Связались со студентом'},{id:'demo-s2'});
+    await click({action:'att-risk-tab',tab:'closed'});
+    assert.match(app.innerHTML,/Связались со студентом|Закрытые: 1/);
+  }
   const previous={profiles:[{id:'d1',full_name:'Директор',role:'director',active:true},{id:'d4',full_name:'Куратор',role:'teacher',active:true,is_curator:true}],me:{id:'d1'},
     settings:{analytics_roles:[]},tasks:[],assignments:[],events:[],attachments:[],conversations:[],members:[],messages:[],notifications:[],groupCurators:[{group_id:'g1',user_id:'d4'}],
     groups:[{id:'g1',name:'1ЖМ-1',academic_year:'2026/2027',course:1,active:true},{id:'g3',name:'3М-2',academic_year:'2026/2027',course:3,active:true}],

@@ -1,0 +1,22 @@
+.att-annual-stack{display:grid;gap:13px;margin-top:14px}
+.att-risk-panel .card-head,.att-events-panel .card-head{align-items:flex-start;gap:12px}
+.att-risk-panel .card-head h3,.att-events-panel .card-head h3{margin:0}
+.att-risk-panel .quiet,.att-events-panel .quiet{margin:4px 0 0;line-height:1.45}
+.att-case-tabs,.att-event-counts{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.att-case-row{display:grid;grid-template-columns:12px minmax(180px,1fr) auto auto;align-items:center;gap:12px;border-top:1px solid #b8c6d2;padding:10px 0}
+.att-case-row b{display:block;color:#17283c;font-size:14px}
+.att-case-row small{display:block;color:#3d536a;font-size:13px;line-height:1.45;margin-top:2px}
+.att-case-numbers{color:#314a60;font-size:13px;white-space:nowrap}
+.att-case-dot{width:11px;height:11px;border-radius:50%;background:#b38a40}
+.att-case-dot.red{background:#ab4650}.att-case-dot.orange{background:#b38026}.att-case-dot.closed{background:#427e63}
+.att-event-list{max-height:390px;overflow:auto}
+.att-event-list>div:not(.empty){display:grid;grid-template-columns:135px minmax(180px,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #b8c6d2;font-size:13px}
+.att-event-list b{color:#17283c;overflow-wrap:anywhere}
+.att-event-list>div>span:last-child{color:#3d536a}
+.att-case-detail{padding:11px 14px;border:1px solid #b5c7d1;background:#e5edf0;border-radius:12px;margin-bottom:15px}
+.att-case-detail p{margin:7px 0;color:#243b51}
+.att-risk-settings{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr));gap:11px;margin-top:12px}
+.att-risk-settings label{display:grid;gap:5px;color:#243b51;font-size:13px;font-weight:650}
+.att-risk-settings input{width:100%;max-width:140px;padding:9px 10px;background:#f3f6f7;color:#17283c;border:1px solid #9eafbb;border-radius:8px;font:inherit}
+.att-risk-settings>.button{align-self:end;justify-self:start}
+@media(max-width:760px){.att-case-row{grid-template-columns:12px 1fr auto}.att-case-numbers{grid-column:2/-1;grid-row:2}.att-event-list>div:not(.empty){grid-template-columns:1fr auto}.att-event-list b{grid-column:1/-1;grid-row:2}.att-event-list>div>span:last-child{grid-column:2;grid-row:1}.att-risk-settings{grid-template-columns:repeat(2,minmax(125px,1fr))}}
