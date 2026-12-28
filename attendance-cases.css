@@ -19,4 +19,25 @@
 .att-risk-settings label{display:grid;gap:5px;color:#243b51;font-size:13px;font-weight:650}
 .att-risk-settings input{width:100%;max-width:140px;padding:9px 10px;background:#f3f6f7;color:#17283c;border:1px solid #9eafbb;border-radius:8px;font:inherit}
 .att-risk-settings>.button{align-self:end;justify-self:start}
+/* Производственная практика и взрослые освобождённые. */
+.att-tag.practice_present{background:#d7ecf0;border:1px solid #7da9b5;color:#124b62}
+.att-student.practice_present{border-left-color:#11788f}
+.att-status.practice_present.active{background:#126879;color:#fff;border-color:#126879}
+.att-metric.practice{background:#dceef0;border-color:#86b5bf}.att-metric.practice strong{color:#12596a}
+.att-adults{background:#e8edf2;border:1px solid #9eaebd;border-radius:10px;padding:10px 13px}
+.att-adults summary{color:#173d57}
+.practice-student-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:260px;overflow:auto;padding:8px;background:#e8eef1;border:1px solid #aebdc6;border-radius:9px}
+.practice-student-list .checkchip{margin:0;min-width:0;overflow-wrap:anywhere}
+.practice-periods{margin-top:16px;border-top:1px solid #aebdc6;padding-top:12px}
+.practice-periods h3{font-size:16px;margin:0 0 8px;color:#19384e}
+.practice-periods>div{display:flex;align-items:center;gap:7px;padding:7px 2px;border-bottom:1px solid #bfccd3}
+.practice-periods>div>span{flex:1;min-width:0}.practice-periods small{display:block;color:#36536a;margin-top:3px}
+.att-practice-panel{margin:14px 0}.att-practice-panel .card-head{align-items:flex-start;flex-wrap:wrap}
+.practice-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.practice-metrics span{display:grid;gap:3px;padding:10px;border-radius:9px;border:1px solid #9dbdc4;background:#e3f0f0;color:#234758;font-size:13px}
+.practice-metrics b{font-size:24px;color:#124c5d}
+.practice-group-list{display:flex;flex-wrap:wrap;gap:7px}.practice-group-list>span{padding:7px 10px;border:1px solid #acc1c7;border-radius:9px;background:#e8f0f2;color:#224658;font-size:13px}
+.practice-details{margin-top:13px}.practice-details summary{font-weight:750;color:#17394f;cursor:pointer}.practice-details .table-wrap{margin-top:10px;max-height:330px;overflow:auto}
+.practice-details h4{margin:12px 0 5px;color:#19384e}
+@media(max-width:760px){.practice-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.practice-student-list{grid-template-columns:1fr}.practice-periods>div{flex-wrap:wrap}.practice-periods>div>span{flex:1 1 100%}}
 @media(max-width:760px){.att-case-row{grid-template-columns:12px 1fr auto}.att-case-numbers{grid-column:2/-1;grid-row:2}.att-event-list>div:not(.empty){grid-template-columns:1fr auto}.att-event-list b{grid-column:1/-1;grid-row:2}.att-event-list>div>span:last-child{grid-column:2;grid-row:1}.att-risk-settings{grid-template-columns:repeat(2,minmax(125px,1fr))}}
