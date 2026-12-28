@@ -8,6 +8,7 @@ const { File } = require('node:buffer');
 const store = new Map(), handlers = {}, app = { innerHTML: '' };
 const nodes = {};
 let lastDownload = '';
+let lastToast = '';
 let focusedComposer = 0;
 let played = 0, paused = 0;
 class AudioStub {
@@ -37,7 +38,7 @@ const document = {
   documentElement: { classList: { toggle() {} } },
   addEventListener(type, fn) { handlers[type] = fn; },
   querySelectorAll() { return []; },
-  body: { append() {} }, hidden: false
+  body: { append(node) { if (node.id === 'toast') lastToast = node.textContent; } }, hidden: false
 };
 const sandbox = {
   document, window: { FSHK_CONFIG: {}, MediaRecorder: RecorderStub },
@@ -245,5 +246,19 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   await click({ dataset: { action: 'close-modal' } });
   await delay(5);
   assert.equal(JSON.parse(store.get('fshk-demo')).attachments.length, saved.attachments.length);
+  await click({ dataset: { nav: 'people' } }, 'nav');
+  assert.match(app.innerHTML, /data-action="bulk-reset-open"/);
+  const directorBefore = JSON.parse(store.get('fshk-demo')).profiles.find(p => p.role === 'director');
+  await click({ dataset: { action: 'bulk-reset-open' } });
+  assert.match(app.innerHTML, /директора не затрагивает/);
+  await handlers.submit({target:{id:'bulk-reset-form',dataset:{},fields:{password:'another-private-password',confirmation:'another-private-password',acknowledge:'yes'}},preventDefault(){}});
+  const after = JSON.parse(store.get('fshk-demo')).profiles.find(p => p.role === 'director');
+  assert.deepEqual(after, directorBefore);
+  assert.ok(app.innerHTML.includes('Демо: реальные пароли в Supabase не менялись'), lastToast || app.innerHTML.slice(-1600));
+  await handlers.change({ target: { id: 'demo-role', value: 'd2' } });
+  await click({ dataset: { nav: 'people' } }, 'nav');
+  assert.doesNotMatch(app.innerHTML, /data-action="bulk-reset-open"/);
+  await click({ dataset: { action: 'bulk-reset-open' } });
+  assert.doesNotMatch(app.innerHTML, /id="bulk-reset-form"/);
   console.log('PASS: месяцы, графики, очередь проверки, Word/Excel, версии, чат, запись и голосовая доработка');
 })().catch(error => { console.error(error); process.exitCode = 1; });
