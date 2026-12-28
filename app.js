@@ -650,7 +650,7 @@
   }
   function peopleView() {
     const people = (data.profiles || []).filter(p => p.active || isDirector());
-    return `<div class="page-title"><div><h2>Сотрудники</h2><p>${people.filter(p => p.active).length} активных аккаунтов · роли и кураторство</p></div><div class="title-actions">${canExportReports()?`<button class="button" data-action="export-people">Excel</button>`:''}${isDirector() ? `<button class="button" data-action="import-open">${ico('folder', 15)} Импорт списка</button><button class="button primary" data-action="new-user">${ico('plus', 15)} Создать аккаунт</button>` : ''}</div></div>
+    return `<div class="page-title"><div><h2>Сотрудники</h2><p>${people.filter(p => p.active).length} активных аккаунтов · роли и кураторство</p></div><div class="title-actions">${canExportReports()?`<button class="button" data-action="export-people">Excel</button>`:''}${isDirector() ? `<button class="button" data-action="bulk-reset-open">Сменить пароли сотрудников</button><button class="button" data-action="import-open">${ico('folder', 15)} Импорт списка</button><button class="button primary" data-action="new-user">${ico('plus', 15)} Создать аккаунт</button>` : ''}</div></div>
       <div class="card card-pad"><div class="table-wrap"><table class="table"><thead><tr><th>ФИО</th><th>Должность</th><th>Роль</th><th>Куратор</th><th>Группы</th><th>Действия</th></tr></thead><tbody>${people.map(p => {
       const groupNames = (data.groupCurators || []).filter(c => c.user_id === p.id).map(c => data.groups.find(g => g.id === c.group_id)?.name).filter(Boolean);
       return `<tr><td><span class="table-person">${avatar(p.id)}<span><strong>${esc(p.full_name)}</strong><small>${isDirector() ? esc(p.login) : ''}${!p.active ? ' · отключён' : ''}</small></span></span></td><td>${esc(p.position || '—')}</td><td><span class="pill ${p.role === 'director' ? 'violet' : 'blue'}">${esc(roles[p.role])}</span></td><td>${p.is_curator ? `<span class="pill green">Да</span>` : '—'}</td><td>${esc(groupNames.join(', ') || '—')}</td><td><div class="title-actions"><button class="button small" data-action="direct-chat" data-id="${esc(p.id)}" ${p.id === me().id ? 'disabled' : ''}>${ico('chat', 14)} Написать</button>${isDirector() ? `<button class="button small" data-action="edit-user" data-id="${esc(p.id)}">Изменить</button>` : ''}</div></td></tr>`;
@@ -1029,6 +1029,13 @@
       ${p ? `<div class="field" style="margin-top:15px"><label>Закреплённые учебные группы</label><div class="checkboxes">${(data.groups || []).map(g => `<label class="checkchip"><input type="checkbox" name="user_groups" value="${esc(g.id)}" ${(data.groupCurators || []).some(c => c.user_id === p.id && c.group_id === g.id) ? 'checked' : ''}> ${esc(g.name)}</label>`).join('') || `<span class="quiet">Сначала добавьте группы в разделе «Учебные группы».</span>`}</div></div>
       <div class="modal-actions" style="justify-content:space-between"><button type="button" class="button ${p.active ? 'danger' : 'teal'}" data-action="user-active" data-id="${esc(p.id)}" data-active="${p.active ? 'false' : 'true'}">${p.active ? 'Отключить доступ' : 'Включить доступ'}</button><button type="button" class="button" data-action="reset-password" data-id="${esc(p.id)}">Новый пароль</button><button class="button primary">Сохранить</button></div>` : `<div class="modal-actions"><button type="button" class="button" data-action="close-modal">Отмена</button><button class="button primary">Создать аккаунт</button></div>`}</form>`);
   }
+  function bulkResetForm() {
+    return modalFrame('Смена паролей сотрудников', 'Доступно только директору · директора не затрагивает', `<form id="bulk-reset-form"><p>Новый пароль получат все созданные учётные записи сотрудников, включая отключённые. Все записи с ролью директора будут пропущены.</p><div class="grid-2"><div class="field"><label>Новый пароль</label><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></div><div class="field"><label>Повторите пароль</label><input name="confirmation" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></div></div><p class="quiet">Общий пароль даёт возможность войти в чужие аккаунты. Передайте его сотрудникам лично и затем замените на индивидуальные пароли.</p><label class="checkchip"><input name="acknowledge" type="checkbox" value="yes" required> Подтверждаю смену паролей всех сотрудников, кроме директора</label><div class="modal-actions"><button type="button" class="button" data-action="close-modal">Отмена</button><button class="button primary">Сменить пароли</button></div></form>`);
+  }
+  function bulkResetStatus() {
+    const result = state.modal;
+    return modalFrame('Смена паролей сотрудников', result.done ? 'Обработка завершена' : 'Обработка учётных записей', `<p><strong>Обработано: ${result.processed}</strong> · пароль обновлён: ${result.updated} · директор пропущен: ${result.skipped}</p>${!result.done ? `<p>Подождите, идёт обработка следующей группы сотрудников…</p>` : ''}${result.error ? `<p class="pill red">${esc(result.error)}</p>` : ''}${result.failed.length ? `<div class="detail-block"><h4>Не удалось обновить (${result.failed.length})</h4><div class="reader-list">${result.failed.map(item => `<div class="reader-row"><strong>${esc(item.login)}</strong><span>${esc(item.error)}</span></div>`).join('')}</div><p class="quiet">Исправьте ошибки и повторите процедуру для оставшихся аккаунтов.</p></div>` : ''}${result.done ? `<div class="modal-actions"><button class="button primary" data-action="close-modal">Закрыть</button></div>` : ''}`, true);
+  }
   function groupForm(g) {
     return modalFrame(g ? 'Редактировать группу' : 'Новая учебная группа', 'С 1 сентября 1П-21 перейдёт в 2П-21, затем в 3П-21', `<form id="group-form" data-id="${esc(g?.id || '')}"><div class="field"><label>Название группы *</label><input name="name" value="${esc(g?.name || '')}" required maxlength="80" placeholder="Например, 2ЭГС-9А"><span class="hint">После номера набора может быть буква: 1ЭГС-10, 1ЖМ-1, 2ЭГС-9А. Пробелы в названии убираются автоматически.</span></div><div class="grid-2"><div class="field"><label>Учебный год</label><input name="academic_year" value="${esc(g?.academic_year || schoolYear(localDay()))}" required pattern="[0-9]{4}/[0-9]{4}"></div><div class="field"><label>Курс</label><input name="course" type="number" min="1" max="3" value="${esc(g?.course || '')}" placeholder="Из первой цифры"></div></div><div class="modal-actions">${g ? `<button type="button" class="button danger" data-action="delete-group" data-id="${esc(g.id)}">Удалить / в архив</button>` : ''}<button class="button primary">Сохранить группу</button></div></form>`);
   }
@@ -1100,6 +1107,8 @@
     if (m.type === 'submit') return assignment(m.id) ? submitForm(assignment(m.id)) : '';
     if (m.type === 'review') return assignment(m.id) ? reviewForm(assignment(m.id)) : '';
     if (m.type === 'user') return userForm(m.id ? profile(m.id) : null);
+    if (m.type === 'bulk-reset') return bulkResetForm();
+    if (m.type === 'bulk-reset-status') return bulkResetStatus();
     if (m.type === 'group') return groupForm(m.id ? data.groups.find(g => g.id === m.id) : null);
     if (m.type === 'import') return importForm();
     if (m.type === 'chat-new') return chatNewForm();
@@ -1530,6 +1539,41 @@
     if (demo) result = { password: 'Demo-Reset-Password-2026' };
     else result = await admin({ action: 'reset-password', id });
     state.modal = { type: 'credential', login: profile(id).login, password: result.password }; render();
+  }
+  async function bulkResetPasswords(form) {
+    if (!isDirector()) throw new Error('Сменить пароли сотрудников может только директор');
+    const fields = new FormData(form), password = String(fields.get('password') || '');
+    if (password.length < 10 || password.length > 128) throw new Error('Пароль должен содержать от 10 до 128 символов');
+    if (password !== fields.get('confirmation')) throw new Error('Повтор пароля не совпадает');
+    if (fields.get('acknowledge') !== 'yes') throw new Error('Подтвердите смену паролей');
+    const progress = { type: 'bulk-reset-status', processed: 0, updated: 0, skipped: 0, failed: [], done: false, error: '' };
+    state.modal = progress; render();
+    if (demo) {
+      progress.processed = data.profiles.length;
+      progress.skipped = data.profiles.filter(p => p.role === 'director').length;
+      progress.done = true;
+      progress.error = 'Демо: реальные пароли в Supabase не менялись.';
+      render(); return;
+    }
+    let cursor = '';
+    try {
+      for (let page = 0; page < 1000; page++) {
+        const result = await admin({ action: 'bulk-reset-passwords', password, confirm: 'RESET_NON_DIRECTORS', cursor });
+        progress.processed += Number(result.processed) || 0;
+        progress.updated += Number(result.updated) || 0;
+        progress.skipped += Number(result.skipped) || 0;
+        progress.failed.push(...(Array.isArray(result.failed) ? result.failed : []));
+        if (result.done) { progress.done = true; render(); flash(`Пароли обновлены: ${progress.updated}`); return; }
+        if (!result.cursor || result.cursor === cursor) throw new Error('Не удалось продолжить список сотрудников');
+        cursor = result.cursor;
+        render();
+      }
+      throw new Error('Слишком много учётных записей для одной операции');
+    } catch (error) {
+      progress.done = true;
+      progress.error = `Обработка прервана: ${error instanceof Error ? error.message : 'ошибка сети'}. Уже обновлённые пароли сохранены.`;
+      render();
+    }
   }
   async function saveGroup(form) {
     const d = new FormData(form), id = form.dataset.id;
@@ -2002,6 +2046,7 @@
     if (action === 'review-decide') { if (state.recordingTarget === 'modal') await stopRecording(false); return reviewResult($('review-form'), node.dataset.decision); }
     if (action === 'task-state') return taskState(id, node.dataset.state);
     if (action === 'new-user') { state.modal = { type: 'user' }; render(); return; }
+    if (action === 'bulk-reset-open') { if (!isDirector()) throw new Error('Доступ только директору'); state.modal = { type: 'bulk-reset' }; render(); return; }
     if (action === 'edit-user') { state.modal = { type: 'user', id }; render(); return; }
     if (action === 'user-active') return setUserActive(id, node.dataset.active === 'true');
     if (action === 'reset-password') return resetPassword(id);
@@ -2100,6 +2145,7 @@
       else if (form.id === 'message-edit-form') await saveMessage(form);
       else if (form.id === 'submission-form') await submitResult(form);
       else if (form.id === 'user-form') await saveUser(form);
+      else if (form.id === 'bulk-reset-form') await bulkResetPasswords(form);
       else if (form.id === 'group-form') await saveGroup(form);
       else if (form.id === 'att-student-form') await saveAttendanceStudent(form);
       else if (form.id === 'att-case-form') await saveAttendanceCase(form);

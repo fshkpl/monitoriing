@@ -42,6 +42,35 @@ Deno.serve(async request => {
 
     const body = await request.json();
     const action = String(body.action || '');
+    if (action === 'bulk-reset-passwords') {
+      // A director chooses the password in the UI. Never store it in a public file or return it.
+      const password = String(body.password || '');
+      if (password.length < 10 || password.length > 128)
+        return response({ error: 'Пароль должен содержать от 10 до 128 символов' }, 400);
+      if (body.confirm !== 'RESET_NON_DIRECTORS')
+        return response({ error: 'Подтвердите массовую смену паролей' }, 400);
+      const cursor = String(body.cursor || '');
+      if (cursor && !/^[0-9a-f-]{36}$/i.test(cursor))
+        return response({ error: 'Неверный курсор списка сотрудников' }, 400);
+      // Keep an invocation short enough for Edge Functions; the browser requests the next page.
+      const limit = 12;
+      const rows = await service(`/rest/v1/profiles?select=id,login,role&order=id.asc&limit=${limit}${cursor ? `&id=gt.${encodeURIComponent(cursor)}` : ''}`, 'GET');
+      let updated = 0, skipped = 0;
+      const failed: { login: string; error: string }[] = [];
+      for (const entry of rows) {
+        // Check again immediately before writing: even another director's account is excluded.
+        const current = await service(`/rest/v1/profiles?select=role,login&id=eq.${encodeURIComponent(entry.id)}`, 'GET');
+        if (!current[0]) { failed.push({ login: entry.login, error: 'Аккаунт не найден' }); continue; }
+        if (entry.id === user.id || current[0].role === 'director') { skipped++; continue; }
+        try {
+          await service(`/auth/v1/admin/users/${entry.id}`, 'PUT', { password });
+          updated++;
+        } catch (error) {
+          failed.push({ login: current[0].login || entry.login, error: error instanceof Error ? error.message : 'Ошибка смены пароля' });
+        }
+      }
+      return response({ processed: rows.length, updated, skipped, failed, cursor: rows.at(-1)?.id || cursor, done: rows.length < limit });
+    }
     if (action === 'create') {
       const full_name = String(body.full_name || '').trim().slice(0, 180);
       const login = String(body.login || '').trim().toLowerCase();
