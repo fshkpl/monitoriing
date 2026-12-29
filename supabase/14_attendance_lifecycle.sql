@@ -85,7 +85,7 @@ begin
    then raise exception 'Неизвестный порог'; end if;
   v:=p_rules->>k;
   if v is null or v !~ '^[0-9]{1,3}$' then raise exception 'Порог должен быть целым числом'; end if;
-  if v::integer not between 1 and case when k='missedPercent' then 100 else 90 end
+  if v::integer < 1 or v::integer > 100 or (k<>'missedPercent' and v::integer>90)
    then raise exception 'Порог вне допустимого диапазона'; end if;
  end loop;
  update public.app_settings set attendance_risk_rules=p_rules where id=true;
