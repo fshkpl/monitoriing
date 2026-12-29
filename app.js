@@ -100,9 +100,19 @@
   Object.assign(state, { designScope: 'all', designPage: 'dashboard', designDraft: null, designDrag: null });
   Object.assign(state, { storagePlan: localStorage.getItem('fshk-storage-plan') === 'pro' ? 'pro' : 'free', storageUsage: null, storageLoading: false, storageError: '' });
   state.officeDraft = null;
-  Object.assign(state,{attYear:schoolYear(localDay()),attCurrentYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attRiskTab:'active',attLines:{visited:true,absent:true,sick:true,left_early:true,practice:true}});
+  const attendanceLineDefaults={visited:true,practice:false,absent:false,sick:false,left_early:false};
+  Object.assign(state,{attYear:schoolYear(localDay()),attCurrentYear:schoolYear(localDay()),attMonth:localDay().slice(0,7),attDay:localDay(),attGroup:null,attData:null,attImportRows:null,attHolidayDays:[],attAnalyticsGroup:'all',attQuery:'',attStatusFilter:'all',attRiskTab:'active',attLines:{...attendanceLineDefaults},attLinesUser:null});
   let officeEditor = null, officeScriptPromise = null;
   const me = () => data.me || null;
+  const attendanceLinesKey=()=>`fshk-attendance-lines:${me()?.id||'demo'}`;
+  function ensureAttendanceLines() {
+    const user=me()?.id||'demo';
+    if(state.attLinesUser===user)return;
+    let saved={};
+    try {saved=JSON.parse(localStorage.getItem(attendanceLinesKey())||'{}')||{};} catch (_) {saved={};}
+    state.attLines=Object.fromEntries(Object.entries(attendanceLineDefaults).map(([key,value])=>[key,typeof saved[key]==='boolean'?saved[key]:value]));
+    state.attLinesUser=user;
+  }
   const profile = id => (data.profiles || []).find(p => p.id === id) || { full_name: 'Сотрудник', role: '' };
   const canManage = () => ['director', 'administration', 'staff'].includes(me()?.role);
   const isDirector = () => me()?.role === 'director';
@@ -737,6 +747,7 @@
       ${departed.length?`<details class="att-hidden"><summary>Выбывшие: ${departed.length}</summary>${departed.map(s=>`<div><span>${esc(s.full_name)} · выбыл ${fmt(s.removed_at)}</span>${canAdminStudents()&&g.active?`<button class="button small" data-action="att-student-open" data-id="${esc(s.id)}">Восстановить</button>`:''}</div>`).join('')}</details>`:''}</div></div>`}`;
   }
   function attendanceLineChart(points,labels) {
+    ensureAttendanceLines();
     const series=[['visited','Посещение','#176b61'],['practice','Практика: посещение','#0b7289'],['absent','Не пришли','#a8434a'],['sick','Больничный','#966321'],['left_early','Ушли с занятий','#4c578d']];
     const x=i=>54+i*(points.length>1?716/(points.length-1):0),y=n=>190-n*1.5;
     return `<div class="att-chart-wrap"><svg viewBox="0 0 830 235" role="img" aria-label="Линейный график посещаемости">${[0,25,50,75,100].map(v=>`<line x1="54" y1="${y(v)}" x2="770" y2="${y(v)}" stroke="#b7c5ce"/><text x="44" y="${y(v)+4}" text-anchor="end" fill="#344b62" font-size="12">${v}%</text>`).join('')}${points.map((p,i)=>i%Math.max(1,Math.ceil(points.length/8))===0||i===points.length-1?`<text x="${x(i)}" y="215" text-anchor="middle" fill="#344b62" font-size="12">${esc(labels[i])}</text>`:'').join('')}${series.filter(([key])=>state.attLines[key]).map(([key,label,color])=>{const valid=points.map((p,i)=>({v:p[key],i})).filter(o=>o.v!==null);return valid.length?`<path d="${valid.map((o,j)=>`${j?'L':'M'}${x(o.i)} ${y(o.v)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="3" stroke-linecap="round"/>${valid.map(o=>`<circle cx="${x(o.i)}" cy="${y(o.v)}" r="4" fill="#edf1f4" stroke="${color}" stroke-width="2"><title>${label}: ${o.v}% · ${esc(labels[o.i])}</title></circle>`).join('')}`:'';}).join('')}</svg></div><div class="att-line-controls">${series.map(([key,label,color])=>`<label style="--att-color:${color}"><input type="checkbox" data-att-line="${key}" ${state.attLines[key]?'checked':''}><span></span>${label}</label>`).join('')}</div>`;
@@ -791,7 +802,10 @@
     const groups=visibleAttendanceGroups(),store=attendanceStore();
     const focus=state.attAnalyticsGroup,groupId=focus==='all'?null:focus;
     const marks=attendanceMonthMarks(groupId),all=attCounts(marks),dayMarks=marks.filter(m=>m.day===state.attDay);
-    const expected=groups.filter(g=>(!groupId||g.id===groupId)&&!attendanceHoliday(g.id,state.attDay)).reduce((n,g)=>n+store.students.filter(s=>s.group_id===g.id&&studentInHistory(s,state.attDay)).length,0);
+    const scopedGroups=groups.filter(g=>!groupId||g.id===groupId),scopeName=groupId?scopedGroups[0]?.name||'Группа':'Все группы';
+    const inGroup=store.students.filter(s=>scopedGroups.some(g=>g.id===s.group_id)&&!s.removed_at);
+    const adultsCount=inGroup.filter(s=>s.excluded).length;
+    const expected=scopedGroups.filter(g=>!attendanceHoliday(g.id,state.attDay)).reduce((n,g)=>n+store.students.filter(s=>s.group_id===g.id&&studentInHistory(s,state.attDay)).length,0);
     const studentsById=new Map(store.students.map(s=>[s.id,s]));
     const ranking=groups.map(g=>({g,...attCounts(attendanceMonthMarks(g.id))})).sort((a,b)=>(b.pct??-1)-(a.pct??-1)||a.g.name.localeCompare(b.g.name,'ru'));
     const [first,last]=yearBounds(state.attYear),months=Array.from({length:12},(_,i)=>shiftMonth(first,i));
@@ -803,8 +817,9 @@
       .sort((a,b)=>b.day.localeCompare(a.day)||(studentsById.get(a.student_id)?.full_name||'').localeCompare(studentsById.get(b.student_id)?.full_name||'','ru'));
     return `<div class="page-title"><div><h2>Аналитика посещаемости</h2><p>По группам, студентам и дням · отдельно видны ушедшие с занятий</p></div><div class="title-actions"><button class="button" data-action="att-export" data-kind="analytics">Аналитика Excel</button><button class="button" data-action="att-presentation-open">Создать презентацию</button></div></div>
       <div class="att-selectors card card-pad"><label>Учебный год<select class="filter" id="att-year">${[...new Set([schoolYear(localDay()),...(data.groups||[]).map(g=>g.academic_year).filter(Boolean)])].sort().reverse().map(y=>`<option value="${esc(y)}" ${y===state.attYear?'selected':''}>${esc(y)}</option>`).join('')}</select></label><label>Месяц<input id="att-month" class="filter" type="month" min="${first}" max="${last}" value="${state.attMonth}"></label><label>День для проверки заполнения<input id="att-day-select" class="filter" type="date" min="${state.attMonth}-01" max="${state.attMonth}-${daysInMonth(state.attMonth)}" value="${state.attDay}"></label><label>Группа<select id="att-analytics-group" class="filter"><option value="all">Все группы</option>${attendanceGroupOptions(groups,focus)}</select></label></div>
-      <div class="att-metrics"><div class="att-metric"><strong>${all.pct??'—'}${all.pct===null?'':'%'}</strong><span>Посещение · занятия и практика</span></div><div class="att-metric"><strong>${all.visited}</strong><span>Посетили, включая практику</span></div><div class="att-metric practice"><strong>${all.practice_present}</strong><span>На практике</span></div><div class="att-metric danger"><strong>${all.absent}</strong><span>Не пришли</span></div><div class="att-metric amber"><strong>${all.sick}</strong><span>Больничный</span></div><div class="att-metric violet"><strong>${all.left_early}</strong><span>Пришли и ушли</span></div><div class="att-metric"><strong>${dayMarks.length}/${expected}</strong><span>Заполнено за ${esc(state.attDay.slice(8))}.${esc(state.attDay.slice(5,7))}</span></div></div>
-      <p class="quiet">На практике прошедший учебный день считается посещённым, если директор или администрация не указали болезнь либо отсутствие. Будущие дни не учитываются. Взрослые освобождённые остаются в численности группы, но исключены из показателей.</p>
+      <p class="att-metric-scope"><strong>${esc(scopeName)} · ${esc(monthName(state.attMonth))}</strong><span>Первые шесть карточек — отметки за месяц. Каждый день студента считается отдельно; пустые дни не снижают процент.</span></p>
+      <div class="att-metrics"><div class="att-metric"><strong>${all.pct??'—'}${all.pct===null?'':'%'}</strong><span>Посещение за месяц</span><small>${all.visited} из ${all.total} внесённых отметок, включая практику</small></div><div class="att-metric"><strong>${all.visited}</strong><span>Посещено учебных дней</span><small>Занятия и практика · за месяц</small></div><div class="att-metric practice"><strong>${all.practice_present}</strong><span>Дней на практике</span><small>За выбранный месяц</small></div><div class="att-metric danger"><strong>${all.absent}</strong><span>Дней без посещения</span><small>За выбранный месяц</small></div><div class="att-metric amber"><strong>${all.sick}</strong><span>Дней на больничном</span><small>За выбранный месяц</small></div><div class="att-metric violet"><strong>${all.left_early}</strong><span>Пришли и ушли · дней</span><small>За выбранный месяц</small></div><div class="att-metric"><strong>${dayMarks.length}/${expected}</strong><span>Отмечено за ${esc(state.attDay.slice(8))}.${esc(state.attDay.slice(5,7))}</span><small>Выбранный день · из студентов для ведомости</small></div><div class="att-metric membership"><strong>${inGroup.length}</strong><span>В составе ${groupId?'группы':'групп'}</span><small>Включая взрослых освобождённых: ${adultsCount}. Выбывшие не учтены.</small></div></div>
+      <p class="quiet">На практике прошедший учебный день считается посещённым, если директор или администрация не указали болезнь либо отсутствие. Будущие дни не учитываются. Взрослые освобождённые остаются в составе группы, но исключены из отметок и процента посещения.</p>
       <div class="att-analytics-grid" data-ui-zone="attendance-analytics-charts"><section class="card card-pad" data-ui-block="months"><div class="card-head"><h3>Динамика по месяцам · ${esc(state.attYear)}</h3></div>${attendanceLineChart(trend,months.map(k=>monthName(k).split(' ')[0]))}</section><section class="card card-pad" data-ui-block="days"><div class="card-head"><h3>Дни месяца · ${esc(monthName(state.attMonth))}</h3></div>${attendanceLineChart(daily,daily.map((_,i)=>String(i+1)))}</section></div>
       ${attendancePracticePanel(groupId)}
       <div class="att-analytics-grid" data-ui-zone="attendance-analytics-lists"><section class="card card-pad" data-ui-block="groups"><div class="card-head"><h3>Группы по посещаемости</h3><button class="button small" data-action="att-export" data-kind="roster">Ведомость Excel</button></div><div class="att-ranking">${ranking.map((r,i)=>{const people=store.students.filter(s=>s.group_id===r.g.id&&!s.removed_at);return `<button data-action="att-open-group" data-id="${esc(r.g.id)}" class="att-rank"><span>${i+1}. <b>${esc(r.g.name)}</b></span><span class="att-track"><i style="width:${r.pct??0}%"></i></span><strong>${r.pct??'—'}${r.pct===null?'':'%'}</strong><small>В составе: ${people.length} · взрослых освобождённых: ${people.filter(s=>s.excluded).length} · ${r.visited}/${r.total} отметок${r.left_early?` · ушли: ${r.left_early}`:''}</small></button>`;}).join('')||'<div class="empty">Нет групп за выбранный год.</div>'}</div></section>
@@ -2306,7 +2321,7 @@
       else if (target.id === 'att-month') {if(!inYear(target.value+'-01',state.attYear)){flash('Выберите месяц учебного года',true);render();return;}state.attMonth=target.value;state.attDay=state.attMonth+'-01';await loadAttendanceData();render();}
       else if (target.id === 'att-day-select') {if(!target.value.startsWith(state.attMonth))throw new Error('Выберите день выбранного месяца');state.attDay=target.value;render();}
       else if (target.id === 'att-status-filter') {state.attStatusFilter=target.value;render();}
-      else if (target.dataset?.attLine) {state.attLines[target.dataset.attLine]=target.checked;render();}
+      else if (target.dataset?.attLine) {ensureAttendanceLines();if(!Object.hasOwn(attendanceLineDefaults,target.dataset.attLine))return;state.attLines[target.dataset.attLine]=target.checked;localStorage.setItem(attendanceLinesKey(),JSON.stringify(state.attLines));render();}
       else if (target.id === 'att-import-file') {if(!target.files[0])return;state.attImportRows=parseStudentCSV(await target.files[0].text());render();}
       else if (target.dataset?.chartGroup) {
         const group = target.dataset.chartGroup === 'trend' ? state.chartLines : state.taskChartLines;
