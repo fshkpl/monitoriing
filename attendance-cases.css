@@ -24,6 +24,11 @@
 .att-student.practice_present{border-left-color:#11788f}
 .att-status.practice_present.active{background:#126879;color:#fff;border-color:#126879}
 .att-metric.practice{background:#dceef0;border-color:#86b5bf}.att-metric.practice strong{color:#12596a}
+.att-metric.membership{background:#e5ebf4;border-color:#9eafc8}.att-metric.membership strong{color:#244f80}
+.att-metric small{color:#365166;font-size:12px;line-height:1.35;font-weight:550}
+.att-metric-scope{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 12px;margin:1px 0 9px;color:#2e4960;font-size:13px;line-height:1.4}
+.att-metric-scope strong{color:#163a56;font-size:14px}
+html.large-text .att-metric small,html.large-text .att-metric-scope{font-size:15px}
 .att-adults{background:#e8edf2;border:1px solid #9eaebd;border-radius:10px;padding:10px 13px}
 .att-adults summary{color:#173d57}
 .practice-student-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-height:260px;overflow:auto;padding:8px;background:#e8eef1;border:1px solid #aebdc6;border-radius:9px}

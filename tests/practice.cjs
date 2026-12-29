@@ -94,6 +94,16 @@ const localDay=()=>{const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/
   assert.equal(adult[2],'Взрослый освобождённый');
   assert.ok(adult.slice(3).every(v=>v===''||v===0));
   await click({nav:'attendance-analytics'},true);
+  await handlers.change({target:{id:'att-analytics-group',value:'demo-g1'}});
+  const membership=app.innerHTML.match(/class="att-metric membership"[\s\S]*?<\/div>/)?.[0]||'';
+  assert.match(membership,/<strong>5<\/strong>/);
+  assert.match(membership,/Включая взрослых освобождённых: 1/);
+  assert.match(app.innerHTML,/Отмечено за [\s\S]*?из студентов для ведомости/);
+  await handlers.change({target:{dataset:{attLine:'absent'},checked:true}});
+  assert.equal(JSON.parse(store.get('fshk-attendance-lines:d1')).absent,true);
+  await click({nav:'attendance'},true);
+  await click({nav:'attendance-analytics'},true);
+  assert.match(app.innerHTML,/data-att-line="absent" checked/);
   await click({action:'att-export',kind:'year'});
   assert.ok(books.at(-1).find(s=>s.name==='Состав группы').rows.some(r=>r[1]==='Арина Смирнова'&&r[2]==='Взрослый освобождённый'));
   assert.ok(!books.at(-1).find(s=>s.name==='По студентам').rows.some(r=>r[1]==='Арина Смирнова'));
