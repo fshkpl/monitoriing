@@ -169,17 +169,17 @@ language sql stable security definer set search_path='' as $$
    select 1 from public.student_practice_periods p where p.student_id=m.student_id
     and p.deleted_at is null and m.day between p.start_on and p.end_on)
  ), practice_days as (
-  select p.group_id,day::date as day,
+  select p.group_id,pd.practice_day::date as day,
    case when m.status in ('absent','sick') then m.status else 'present' end as status
   from public.student_practice_periods p join public.students s on s.id=p.student_id
   join public.study_groups g on g.id=p.group_id
   cross join lateral pg_catalog.generate_series(p.start_on::timestamp,
-   least(p.end_on,(now() at time zone 'Asia/Qyzylorda')::date)::timestamp,interval '1 day') day
-  left join public.attendance_marks m on m.student_id=p.student_id and m.day=day::date
+   least(p.end_on,(now() at time zone 'Asia/Qyzylorda')::date)::timestamp,interval '1 day') as pd(practice_day)
+  left join public.attendance_marks m on m.student_id=p.student_id and m.day=pd.practice_day::date
   where p.deleted_at is null and g.academic_year=p_year and public.can_view_attendance_group(g.id)
-   and not s.excluded and day::date>=s.enrolled_on
-   and (s.removed_at is null or day::date<=(s.removed_at at time zone 'Asia/Qyzylorda')::date)
-   and not public.attendance_is_off(p.group_id,day::date)
+   and not s.excluded and pd.practice_day::date>=s.enrolled_on
+   and (s.removed_at is null or pd.practice_day::date<=(s.removed_at at time zone 'Asia/Qyzylorda')::date)
+   and not public.attendance_is_off(p.group_id,pd.practice_day::date)
  ), all_days as (select * from class_days union all select * from practice_days)
  select d.group_id,to_char(d.day,'YYYY-MM'),
   count(*) filter(where d.status='present'),count(*) filter(where d.status='absent'),
@@ -191,19 +191,19 @@ $$;
 create or replace function public.attendance_practice_summary(p_year text)
 returns table(group_id uuid,student_id uuid,month text,attended bigint,absent bigint,sick bigint)
 language sql stable security definer set search_path='' as $$
- select p.group_id,p.student_id,to_char(day::date,'YYYY-MM'),
+ select p.group_id,p.student_id,to_char(pd.practice_day::date,'YYYY-MM'),
   count(*) filter(where m.status is null or m.status not in ('absent','sick')),
   count(*) filter(where m.status='absent'),count(*) filter(where m.status='sick')
  from public.student_practice_periods p join public.students s on s.id=p.student_id
  join public.study_groups g on g.id=p.group_id
  cross join lateral pg_catalog.generate_series(p.start_on::timestamp,
-  least(p.end_on,(now() at time zone 'Asia/Qyzylorda')::date)::timestamp,interval '1 day') day
- left join public.attendance_marks m on m.student_id=p.student_id and m.day=day::date
+  least(p.end_on,(now() at time zone 'Asia/Qyzylorda')::date)::timestamp,interval '1 day') as pd(practice_day)
+ left join public.attendance_marks m on m.student_id=p.student_id and m.day=pd.practice_day::date
  where p.deleted_at is null and g.academic_year=p_year and public.can_view_attendance_group(g.id)
-  and not s.excluded and day::date>=s.enrolled_on
-  and (s.removed_at is null or day::date<=(s.removed_at at time zone 'Asia/Qyzylorda')::date)
-  and not public.attendance_is_off(p.group_id,day::date)
- group by p.group_id,p.student_id,to_char(day::date,'YYYY-MM') order by 3,1,2
+  and not s.excluded and pd.practice_day::date>=s.enrolled_on
+  and (s.removed_at is null or pd.practice_day::date<=(s.removed_at at time zone 'Asia/Qyzylorda')::date)
+  and not public.attendance_is_off(p.group_id,pd.practice_day::date)
+ group by p.group_id,p.student_id,to_char(pd.practice_day::date,'YYYY-MM') order by 3,1,2
 $$;
 
 -- Student risk streaks count practice days as attended, with sick/absent exceptions.
