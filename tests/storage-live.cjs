@@ -78,8 +78,8 @@ const sandbox = {
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), sandbox);
 
 (async () => {
-  for (let n = 0; n < 20 && !app.innerHTML.includes('Контроль работы колледжа'); n++) await new Promise(setImmediate);
-  assert.match(app.innerHTML, /Контроль работы колледжа/);
+  for (let n = 0; n < 20 && !app.innerHTML.includes('Рабочий стол'); n++) await new Promise(setImmediate);
+  assert.match(app.innerHTML, /Рабочий стол/);
   const documentFile = new File(['word'], 'Отчёт_колледжа.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const voiceFile = new File(['voice'], 'Голосовое_15s_1234.webm', { type: 'audio/webm' });
   await handlers.change({ target: { id: 'modal-files', files: [documentFile, voiceFile], value: '' } });

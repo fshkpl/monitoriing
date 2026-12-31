@@ -72,7 +72,7 @@ async function click(node, kind = 'action') {
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 (async () => {
-  assert.match(app.innerHTML, /Контроль работы колледжа/);
+  assert.match(app.innerHTML, /Рабочий стол/);
   await click({ dataset: { nav: 'tasks' } }, 'nav');
   assert.match(app.innerHTML, /month-section/);
   const month = app.innerHTML.match(/data-action="month-toggle" data-month="([^"]+)"/)[1];

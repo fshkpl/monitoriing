@@ -34,7 +34,7 @@ async function change(id, value, field) { await handlers.change({ target: { id, 
 
 (async () => {
   assert.match(app.innerHTML, /data-nav="settings"/);
-  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="design"/);
+  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)[1], /data-nav="design"/);
   await click({ nav: 'settings' }, true);
   assert.match(app.innerHTML, /Хранилище Supabase/);
   assert.match(app.innerHTML, /Демонстрационный режим/);
@@ -44,7 +44,7 @@ async function change(id, value, field) { await handlers.change({ target: { id, 
   await click({ nav: 'design' }, true);
   assert.match(app.innerHTML, /Режим дизайна/);
   assert.match(app.innerHTML, /Настройки → Режим дизайна/);
-  assert.match(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="settings" class="active"/);
+  assert.match(app.innerHTML.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)[1], /data-nav="settings" class="active"/);
   await change('design-scope', 'teacher');
   assert.match(app.innerHTML, /data-ui-zone="dashboard-employee"|Обзор исполнителя/);
   await change('', '#80ffde', 'accent');
@@ -63,7 +63,7 @@ async function change(id, value, field) { await handlers.change({ target: { id, 
   await click({ nav: 'dashboard' }, true);
   assert.deepEqual(latestZone.children.map(node => node.dataset.uiBlock), ['activity', 'overview', 'assignments', 'people']);
   await change('demo-role', 'd4');
-  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav">([\s\S]*?)<\/nav>/)[1], /data-nav="settings"/);
+  assert.doesNotMatch(app.innerHTML.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)[1], /data-nav="settings"/);
   assert.equal(css['--ui-font-size'], '19px');
   assert.equal(css['--ui-card-pad'], '10px');
   await click({ nav: 'design' }, true); // Запрос в обход меню не открывает редактор.
