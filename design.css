@@ -1,8 +1,8 @@
 /* Общие настройки директора. Значения переменных проходят проверку в app.js. */
 :root {
-  --ui-accent:#28517f;--ui-background:#e8edf1;--ui-surface:#f8fafb;
-  --ui-ink:#17283c;--ui-font-size:16px;--ui-density:1;--ui-radius:8px;
-  --ui-sidebar-width:252px;--ui-card-pad:13px;--ui-gap:10px;
+  --ui-accent:#176277;--ui-background:#eef2f3;--ui-surface:#fcfdfd;
+  --ui-ink:#172d3c;--ui-font-size:16px;--ui-density:1;--ui-radius:8px;
+  --ui-sidebar-width:260px;--ui-card-pad:13px;--ui-gap:10px;
   --blue:var(--ui-accent);
 }
 body,.shell{background:var(--ui-background);color:var(--ui-ink)}
