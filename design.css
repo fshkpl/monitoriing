@@ -1,7 +1,7 @@
 /* Общие настройки директора. Значения переменных проходят проверку в app.js. */
 :root {
-  --ui-accent:#28517f;--ui-background:#e2e8ed;--ui-surface:#f0f3f5;
-  --ui-ink:#17283c;--ui-font-size:16px;--ui-density:1;--ui-radius:16px;
+  --ui-accent:#28517f;--ui-background:#e8edf1;--ui-surface:#f8fafb;
+  --ui-ink:#17283c;--ui-font-size:16px;--ui-density:1;--ui-radius:8px;
   --ui-sidebar-width:252px;--ui-card-pad:13px;--ui-gap:10px;
   --blue:var(--ui-accent);
 }

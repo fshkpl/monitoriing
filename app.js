@@ -126,7 +126,7 @@
   const attendanceRiskDefaults={absentStreak:3,sickStreak:7,anyStreak:14,missedPercent:20,minMarked:5,leftEarly:3};
   const attendanceRiskRules=()=>Object.fromEntries(Object.entries(attendanceRiskDefaults).map(([key,value])=>[key,clamp(data.settings?.attendance_risk_rules?.[key],1,key==='missedPercent'?100:90,value)]));
   const designScopes = { all: 'Все сотрудники', director: 'Директор', administration: 'Администрация', staff: 'Рабочий персонал', teacher: 'Преподаватели', master: 'Мастера', curator: 'Кураторы' };
-  const designDefaults = { accent: '#28517f', background: '#e2e8ed', surface: '#f0f3f5', ink: '#17283c', fontSize: 16, density: 1, radius: 16, sidebarWidth: 252 };
+  const designDefaults = { accent: '#28517f', background: '#e8edf1', surface: '#f8fafb', ink: '#17283c', fontSize: 16, density: 1, radius: 8, sidebarWidth: 252 };
   const designBlocks = {
     'dashboard-management': [['overview', 'Ключевые показатели'], ['activity', 'Динамика и последние действия'], ['assignments', 'График назначений'], ['people', 'Рейтинг и внимание']],
     'dashboard-employee': [['overview', 'Мои поручения'], ['deadlines', 'Ближайшие сроки']],
